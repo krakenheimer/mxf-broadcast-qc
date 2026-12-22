@@ -1,8 +1,8 @@
 # MXF Broadcast QC Scripts (ARD / ZDF / ORF / ARTE)
 
-Automatisierte Qualitätskontrolle (QC) für `.mxf`-Sendefiles unter **macOS** und **Windows** auf Basis von `FFmpeg` und `MediaInfo`.
+Automatisierte Qualitätskontrolle (QC) für `.mxf`-Sendefiles (HD / SDR) unter **macOS** und **Windows** auf Basis von `FFmpeg` und `MediaInfo`.
 
-Die Skripte dienen als schneller „Gatekeeper“-Check direkt nach dem Export aus der Postproduktion, um technische Formfehler, Pegelüberschreitungen oder Schnittfehler aufzuspüren, **bevor** das Material zur verbindlichen technischen Abnahme an die öffentlich-rechtlichen Sendeanstalten (**ARD, ZDF, ORF, ARTE**) ausgeliefert wird.
+Die Skripte dienen als schneller „Gatekeeper“-Check direkt nach dem Export aus der Postproduktion, um technische Formfehler, Pegelüberschreitungen oder Schnittfehler aufzuspüren, **bevor** das Material zur verbindlichen technischen Abnahme an die öffentlich-rechtlichen Sendeanstalten (**ARD, ZDF, ORF, ARTE**) ausgeliefert wird. Die Prüfung ist auf HD-Produktionen (`1920×1080`) im SDR-Farbraum (`ITU-R BT.709`) ausgelegt; UHD/4K- sowie HDR-Formate werden nicht berücksichtigt.
 
 ---
 
