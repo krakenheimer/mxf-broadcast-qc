@@ -39,7 +39,7 @@ Für jede geprüfte `.mxf`-Datei wird automatisch ein detaillierter Textbericht 
 * **Tonlöcher (`silencedetect`):** Erkennt digitale Stille (`< -60 dBFS`) ab `2.0 Sekunden` Dauer mit exaktem Timecode.
 
 ### 4. Gamut / Legal Range Check *(nur in der `Deep-QC`-Variante)*
-* **Broadcast-Range-Analyse (`signalstats`):** Prüft jeden 5. Frame im YCbCr-Farbraum auf illegale Luminanz- und Chrominanzpegel. Schlägt Alarm, sobald mehr als **1 % der Bildfläche** eines Frames außerhalb des zulässigen Bereichs liegt (Toleranzgrenze nach EBU R103).
+* **Broadcast-Range-Analyse (`signalstats`):** Prüft jeden 5. Frame (Performance-Kompromiss, da jeder einezelne Pixel geprüft wird) im YCbCr-Farbraum auf illegale Luminanz- und Chrominanzpegel. Schlägt Alarm, sobald mehr als **1 % der Bildfläche** eines Frames außerhalb des zulässigen Bereichs liegt (Toleranzgrenze nach EBU R103).
 
 ---
 
