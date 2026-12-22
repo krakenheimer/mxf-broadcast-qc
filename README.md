@@ -1,0 +1,87 @@
+# MXF Broadcast QC Scripts (ARD / ZDF / ORF / ARTE)
+
+Automatisierte Qualitätskontrolle (QC) für `.mxf`-Sendefiles unter **macOS** und **Windows** auf Basis von `FFmpeg` und `MediaInfo`.
+
+Die Skripte dienen als schneller „Gatekeeper“-Check direkt nach dem Export aus der Postproduktion, um technische Formfehler, Pegelüberschreitungen oder Schnittfehler aufzuspüren, **bevor** das Material zur verbindlichen technischen Abnahme an die öffentlich-rechtlichen Sendeanstalten (**ARD, ZDF, ORF, ARTE**) ausgeliefert wird.
+
+---
+
+## 📋 Referenzierte Richtlinien & Normen
+
+Die Prüfparameter orientieren sich an den aktuellen technischen Vorgaben der deutschen, österreichischen und deutsch-französischen öffentlich-rechtlichen Rundfunkanstalten:
+
+* **Technische Produktionsrichtlinien zur Herstellung von Medienproduktionen für ARD, ZDF und ORF (TPR)** – *1. Auflage, November 2025 (Stand: 28.11.2025)*
+* **ZDF-Spezifikation für filebasierte Anlieferungen (inkl. ARTE-Anlieferung `ZDF-ARTE-S01`)** – *Version 3.0 (Stand: 06.10.2023)*
+* **EBU R128 / ITU-R BS.1770-5** – *Lautheitsnormalisierung und maximaler True-Peak-Pegel*
+* **EBU R103** – *Toleranzen für Videopegel und Farbraum (Broadcast Legal Range)*
+
+---
+
+## 🔍 Was wird geprüft?
+
+Für jede geprüfte `.mxf`-Datei wird automatisch ein detaillierter Textbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) mit exakten Timecode-Angaben (25-fps-Basis) erstellt und direkt im Editor geöffnet.
+
+### 1. Container, Video & Timecode
+* **Container-Profil:** Prüfung auf **MXF OP1a**.
+* **Start-Timecode:** Kontrolle auf exakten Sendebeginn bei `10:00:00:00` (ohne technischen Vorspann oder Vor-/Nachlauf gemäß TPR 2025 / ZDF v3.0).
+* **Video-Parameter:** Auslesen von Codec (z. B. AVC-Intra 100 / XDCAM HD422), Auflösung (`1920x1080`), Bildrate (`25 fps`) und Halbbilddominanz (`1080i/25` vs. `1080p/25`, inkl. Hinweis zur unterschiedlichen Akzeptanz bei ZDF vs. ARD/ARTE).
+
+### 2. Audio-Layout (inkl. ARD & ARTE) & EBU R128 Lautheit
+* **Spur-Struktur:** Prüfung auf **48 kHz** Abtastrate und **diskrete Mono-Tracks** (`CHCOUNT=1`) mit **mindestens 8 bis maximal 16** (geradzahligen) Audiospuren. Damit deckt das Skript sowohl die **ARD-Profile (`ARD_ZDF_HDF`)** als auch die strengen **ARTE-Anliefervorgaben (`ZDF-ARTE-S01`)** ab, bei denen (anders als beim reinen ZDF-Standard mit 2 Spuren) zwingend mindestens 8 diskrete Mono-Kanäle gefordert sind.
+* **Programmlautheit (Integrated Loudness):** Sollwert `-23.0 LUFS` (Toleranz `±0.5 LU`).
+* **Spitzenpegel (Maximum True Peak):** Maximal `-1.0 dBTP`.
+* **Dynamikumfang (Loudness Range / LRA):** Maximal `20.0 LU`.
+* **Short-Form-Check (< 30 Sekunden):** Zusätzliche Prüfung der *Maximum Short-Term Loudness* auf maximal `-18.0 LUFS` (gemäß EBU R128 S1 für Trailer/Promos).
+* **Mono-Kompatibilität (Phasenlage):** Berechnung des durchschnittlichen Korrelationsgrades zwischen Spur 1 (L) und Spur 2 (R) zur Erkennung von Verpolungen (`Korrelation < 0`).
+
+### 3. Bild- & Tonfehler-Erkennung
+* **Schwarzbilder (`blackdetect`):** Erkennt Schwarzblenden oder unabsichtliche Lücken ab `0.5 Sekunden` Dauer und listet *TC In*, *TC Out* und Dauer auf.
+* **Tonlöcher (`silencedetect`):** Erkennt digitale Stille (`< -60 dBFS`) ab `2.0 Sekunden` Dauer mit exaktem Timecode.
+
+### 4. Gamut / Legal Range Check *(nur in der `Deep-QC`-Variante)*
+* **Broadcast-Range-Analyse (`signalstats`):** Prüft jeden 5. Frame im YCbCr-Farbraum auf illegale Luminanz- und Chrominanzpegel. Schlägt Alarm, sobald mehr als **1 % der Bildfläche** eines Frames außerhalb des zulässigen Bereichs liegt (Toleranzgrenze nach EBU R103).
+
+---
+
+## ⚡ Enthaltene Skripte (macOS & Windows)
+
+| Variante | macOS | Windows | Einsatzbereich |
+| :--- | :--- | :--- | :--- |
+| **Fast-QC** | `ARD_ZDF_Fast_QC.zsh` | `ARD_ZDF_Fast_QC.ps1` + `.bat` | Schneller Standard-Check (Timecode, 8–16 Spuren, EBU R128, Phase, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
+| **Deep-QC** | `ARD_ZDF_Deep_QC.zsh` | `ARD_ZDF_Deep_QC.ps1` + `.bat` | Erweiterter Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame. |
+
+---
+
+## 🛠️ Voraussetzungen & Installation
+
+### 1. Abhängigkeiten installieren
+Beide Plattformen benötigen **FFmpeg** (inkl. `ffprobe`) und **MediaInfo** (optional `mxf2raw` aus den BBC bmx-Tools für tiefere MXF-Header-Checks):
+
+* **macOS (via [Homebrew](https://brew.sh)):**
+  ```bash
+  brew install ffmpeg mediainfo
+  ```
+* **Windows (via `winget` in PowerShell / Eingabeaufforderung):**
+  ```bat
+  winget install Gyan.FFmpeg MediaArea.MediaInfo
+  ```
+
+### 2. Einrichtung unter macOS (Finder → Schnellaktionen)
+1. Öffne **Automator** und erstelle eine neue **Schnellaktion**.
+2. Stelle oben **„Arbeitsablauf empfängt aktuelle: Dateien oder Ordner“** in **„Finder“** ein.
+3. Füge die Aktion **„Shell-Skript ausführen“** hinzu (`Shell: /bin/zsh`, `Eingabe übergeben: als Argumente`).
+4. Füge den Code aus `ARD_ZDF_Fast_QC.zsh` (bzw. `ARD_ZDF_Deep_QC.zsh`) ein und speichere die Aktion unter einem eindeutigen Namen.
+5. Im Finder lassen sich nun eine oder mehrere `.mxf`-Dateien per **Rechtsklick → Schnellaktionen** prüfen.
+
+### 3. Einrichtung unter Windows (Explorer → „Senden an“ oder Drag & Drop)
+1. Lade das Repository herunter und entpacke den Ordner `windows/` an einen beliebigen dauerhaften Ort (z. B. `C:\Tools\mxf-broadcast-qc\windows\`).
+2. Im Ordner befinden sich bereits die PowerShell-Skripte (`.ps1`) sowie die dazugehörigen Starter-Dateien (`ARD_ZDF_Fast_QC.bat` und `ARD_ZDF_Deep_QC.bat`). Beide Dateien müssen immer **gemeinsam im selben Ordner** bleiben – eine manuelle Pfadanpassung ist nicht nötig.
+3. **Verwendung:**
+   * **Per Drag & Drop:** Ziehe eine oder mehrere `.mxf`-Dateien direkt auf die gewünschte `.bat`-Datei (`ARD_ZDF_Fast_QC.bat` oder `ARD_ZDF_Deep_QC.bat`).
+   * **Per Rechtsklick („Senden an“):** Drücke `Win + R`, gib `shell:sendto` ein und bestätige mit Enter. Lege in diesem Ordner Verknüpfungen zu den beiden `.bat`-Dateien ab – anschließend lassen sich `.mxf`-Dateien im Windows Explorer bequem per **Rechtsklick → Senden an** prüfen.
+
+---
+
+## ⚠️ Wichtiger Hinweis (Disclaimer)
+
+Dieses Tool dient der **vorbereitenden technischen Selbstkontrolle** in der Postproduktion. Es ersetzt keine verbindliche Abnahmeprüfung durch zertifizierte Broadcast-QC-Systeme (z. B. *Cube-Tec MXF Legalizer*, *Telestream Vidchecker*, *Interra Baton*) und führt insbesondere **keinen zertifizierten PSE-Test** (Photosensitive Epilepsie nach ITU-R BT.1702) durch.
