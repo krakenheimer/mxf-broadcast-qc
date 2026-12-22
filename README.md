@@ -43,12 +43,13 @@ Für jede geprüfte `.mxf`-Datei wird automatisch ein detaillierter Textbericht 
 
 ---
 
-## ⚡ Enthaltene Skripte (macOS & Windows)
+## ⚡ Enthaltene Skripte & Workflows (macOS & Windows)
 
 | Variante | macOS | Windows | Einsatzbereich |
 | :--- | :--- | :--- | :--- |
-| **Fast-QC** | `ARD_ZDF_Fast_QC.zsh` | `ARD_ZDF_Fast_QC.ps1` + `.bat` | Schneller Standard-Check (Timecode, 8–16 Spuren, EBU R128, Phase, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
-| **Deep-QC** | `ARD_ZDF_Deep_QC.zsh` | `ARD_ZDF_Deep_QC.ps1` + `.bat` | Erweiterter Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame. |
+| **Fast-QC** | `ARD_ZDF_Fast_QC.workflow` *(+ `.zsh`)* | `ARD_ZDF_Fast_QC.ps1` + `.bat` | Schneller Standard-Check (Dateiname, Timecode, HD-Auflösung, 8–16 Spuren, EBU R128, Phase, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
+| **Deep-QC** | `ARD_ZDF_Deep_QC-Inkl_Gamut.workflow` *(+ `.zsh`)* | `ARD_ZDF_Deep_QC.ps1` + `.bat` | Erweiterter Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame. |
+
 
 ---
 
@@ -67,11 +68,15 @@ Beide Plattformen benötigen **FFmpeg** (inkl. `ffprobe`) und **MediaInfo** (opt
   ```
 
 ### 2. Einrichtung unter macOS (Finder → Schnellaktionen)
-1. Öffne **Automator** und erstelle eine neue **Schnellaktion**.
-2. Stelle oben **„Arbeitsablauf empfängt aktuelle: Dateien oder Ordner“** in **„Finder“** ein.
-3. Füge die Aktion **„Shell-Skript ausführen“** hinzu (`Shell: /bin/zsh`, `Eingabe übergeben: als Argumente`).
-4. Füge den Code aus `ARD_ZDF_Fast_QC.zsh` (bzw. `ARD_ZDF_Deep_QC.zsh`) ein und speichere die Aktion unter einem eindeutigen Namen.
-5. Im Finder lassen sich nun eine oder mehrere `.mxf`-Dateien per **Rechtsklick → Schnellaktionen** prüfen.
+1. Lade das Repository herunter und öffne den Ordner `macos/`.
+2. Kopiere die beiden fertigen Automator-Pakete **`ARD_ZDF_Fast_QC.workflow`** und **`ARD_ZDF_Deep_QC-Inkl_Gamut.workflow`** in deinen Benutzer-Services-Ordner:
+   ```text
+   ~/Library/Services/
+   ```
+   *(Tipp: Im Finder `Cmd + Shift + G` drücken, `~/Library/Services` eingeben und die beiden `.workflow`-Ordner dort hineinziehen – alternativ genügt meist ein Doppelklick auf die `.workflow`-Datei und ein Klick auf **„Installieren“**).*
+3. Im Finder lassen sich nun eine oder mehrere `.mxf`-Dateien per **Rechtsklick → Schnellaktionen** prüfen.
+4. *Hinweis beim ersten Start:* Da die Workflows aus dem Internet geladen wurden, blockiert macOS sie beim ersten Ausführen ggf. einmalig. Öffne in diesem Fall **Systemeinstellungen → Datenschutz & Sicherheit** und klicke unten bei der Meldung auf **„Dennoch öffnen“**.
+
 
 ### 3. Einrichtung unter Windows (Explorer → „Senden an“ oder Drag & Drop)
 1. Lade das Repository herunter und entpacke den Ordner `windows/` an einen beliebigen dauerhaften Ort (z. B. `C:\Tools\mxf-broadcast-qc\windows\`).
