@@ -68,7 +68,7 @@ Beide Plattformen benötigen **FFmpeg** (inkl. `ffprobe`) und **MediaInfo** (opt
   ```
 
 ### 2. Einrichtung unter macOS (Finder → Schnellaktionen)
-1. Lade das Repository herunter und öffne den Ordner `macos/`.
+1. Lade das Repository herunter.
 2. Kopiere die beiden fertigen Automator-Pakete **`ARD_ZDF_Fast_QC.workflow`** und **`ARD_ZDF_Deep_QC-Inkl_Gamut.workflow`** in deinen Benutzer-Services-Ordner:
    ```text
    ~/Library/Services/
@@ -79,7 +79,7 @@ Beide Plattformen benötigen **FFmpeg** (inkl. `ffprobe`) und **MediaInfo** (opt
 
 
 ### 3. Einrichtung unter Windows (Explorer → „Senden an“ oder Drag & Drop)
-1. Lade das Repository herunter und entpacke den Ordner `windows/` an einen beliebigen dauerhaften Ort (z. B. `C:\Tools\mxf-broadcast-qc\windows\`).
+1. Lade das Repository herunter und verschiebe ihn an einen beliebigen dauerhaften Ort (z. B. `C:\Tools\MXF-Broadcast-QC Windows Powershell`).
 2. Im Ordner befinden sich bereits die PowerShell-Skripte (`.ps1`) sowie die dazugehörigen Starter-Dateien (`ARD_ZDF_Fast_QC.bat` und `ARD_ZDF_Deep_QC.bat`). Beide Dateien müssen immer **gemeinsam im selben Ordner** bleiben – eine manuelle Pfadanpassung ist nicht nötig.
 3. **Verwendung:**
    * **Per Drag & Drop:** Ziehe eine oder mehrere `.mxf`-Dateien direkt auf die gewünschte `.bat`-Datei (`ARD_ZDF_Fast_QC.bat` oder `ARD_ZDF_Deep_QC.bat`).
