@@ -1,0 +1,12 @@
+# Generierte QC-Reports & Test-Videos
+*_Fast_QC.txt
+*_Deep_QC.txt
+*.mxf
+*.MXF
+*.mp4
+*.MP4
+
+# Betriebssystem-Dateien
+.DS_Store
+Thumbs.db
+desktop.ini
