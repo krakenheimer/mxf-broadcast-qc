@@ -26,6 +26,8 @@ Die Scripte dienen als schnelle Prüfung ob die Vorgaben zur Anlieferung von Sen
 
 Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) erstellt und automatisch im **Editor (Notepad)** geöffnet.
 
+> **Hinweis zum Audio-Layout:** Die Scripte gehen davon aus, dass auf **Spur 1+2 der Sendeton** liegt; Lautheits-, Tonloch- und Phasenprüfung werden nur auf diesen Spuren durchgeführt. **Dolby 5.1 wird aktuell nicht unterstützt.**
+
 ---
 
 ## 🛠️ Voraussetzungen & Installation
