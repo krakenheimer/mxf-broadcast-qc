@@ -1,4 +1,4 @@
-# MXF Broadcast QC Scripts – Windows
+# MXF Broadcast QC Scripts – Windows (PowerShell)
 
 Automatisierte Qualitätskontrolle (QC) für `.mxf`-Sendefiles (HD / SDR) unter **Windows** auf Basis von `FFmpeg` und `MediaInfo`.
 
@@ -6,34 +6,48 @@ Die Skripte dienen als schneller „Gatekeeper“-Check direkt nach dem Export a
 
 ---
 
-## 📋 Enthaltene Dateien
+## 📋 Referenzierte Richtlinien & Normen
 
-* **`ARD_ZDF_Fast_QC.ps1` + `ARD_ZDF_Fast_QC.bat`** – Schneller Standard-Check (Timecode, Dateiname, 8–16 Spuren, EBU R128, Phase, Schwarzbilder, Tonlöcher) mit mehrfacher Echtzeitgeschwindigkeit.
-* **`ARD_ZDF_Deep_QC.ps1` + `ARD_ZDF_Deep_QC.bat`** – Erweiterter Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame (Toleranzgrenze > 1 % nach EBU R103).
+* **Technische Produktionsrichtlinien zur Herstellung von Medienproduktionen für ARD, ZDF und ORF (TPR)** – *1. Auflage, November 2025 (Stand: 28.11.2025)*
+* **ZDF-Spezifikation für filebasierte Anlieferungen (inkl. ARTE-Anlieferung `ZDF-ARTE-S01`)** – *Version 3.0 (Stand: 06.10.2023)*
+* **EBU R128 / ITU-R BS.1770-5** – *Lautheitsnormalisierung und maximaler True-Peak-Pegel*
+* **EBU R103** – *Toleranzen für Videopegel und Farbraum (Broadcast Legal Range)*
+
+---
+
+## ⚡ Enthaltene Dateien
+
+| Dateien | Einsatzbereich |
+| :--- | :--- |
+| **`ARD_ZDF_Fast_QC.ps1`** + **`ARD_ZDF_Fast_QC.bat`** | Schneller Standard-Check (Dateiname, Start-Timecode `10:00:00:00`, HD-Auflösung, 8–16 diskrete Mono-Spuren, EBU R128, Phasenkorrelation, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
+| **`ARD_ZDF_Deep_QC-inkl.Gamut.ps1`** + **`ARD_ZDF_Deep_QC-inkl.Gamut.bat`** | Erweiterter Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame (Alarm ab > 1 % illegaler Pixel). |
+
+> **Hinweis zum 5-Frame-Intervall (Performance-Kompromiss):** Die pixelweise Farbraum- und Pegelanalyse (`signalstats`) ist sehr rechenintensiv und würde bei einer Vollprüfung jedes einzelnen Einzelbildes (25 fps) die Verarbeitungszeit erheblich verlängern. Die stichprobenartige Prüfung **jedes 5. Frames** (alle `0,2 Sekunden`) hält die Laufzeit des Deep-QC hoch und erkennt anhaltende Pegelüberschreitungen zuverlässig (lediglich extrem kurze Blitz-Artefakte von 1–4 Frames Dauer könnten dabei durch das Raster fallen).
+
+Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) erstellt und automatisch im **Editor (Notepad)** geöffnet.
 
 ---
 
 ## 🛠️ Voraussetzungen & Installation
 
-### 1. Abhängigkeiten installieren
-Installiere **FFmpeg** (inkl. `ffprobe`) und **MediaInfo** über `winget` in der Eingabeaufforderung (`cmd`) oder PowerShell *(und starte das Terminal danach einmal neu, damit die Pfade aktiv sind)*:
+### 1. Abhängigkeiten installieren (via `winget`)
+Öffne die **Eingabeaufforderung (CMD)** oder **PowerShell** und installiere `FFmpeg` sowie `MediaInfo`:
 
 ```bat
 winget install Gyan.FFmpeg MediaArea.MediaInfo
 ```
+*(Starte danach geöffnete Explorer-/Terminal-Fenster einmal neu, damit die System-Umgebungsvariable `PATH` aktualisiert wird.)*
 
 ### 2. Ordner ablegen
-Speichere alle vier Dateien (`*.ps1` und `*.bat`) gemeinsam in einem dauerhaften Ordner auf deinem PC, z. B. unter `C:\Tools\mxf-broadcast-qc\windows\`. 
+1. Lege die vier Dateien (`ARD_ZDF_Fast_QC.ps1`, `ARD_ZDF_Fast_QC.bat`, `ARD_ZDF_Deep_QC-inkl.Gamut.ps1`, `ARD_ZDF_Deep_QC-inkl.Gamut.bat`) gemeinsam an einem dauerhaften Ort ab (z. B. `C:\Tools\MXF-Broadcast-QC_WindowsPowershell\`).
+2. **Wichtig:** Die `.bat`-Starter-Dateien und die `.ps1`-Skripte müssen immer **im selben Ordner** liegen – eine manuelle Pfadanpassung ist nicht erforderlich.
 
-> **Wichtig:** Die `.bat`-Starter-Dateien finden das zugehörige `.ps1`-Skript automatisch über `%~dp0` im selben Verzeichnis – daher müssen `.ps1` und `.bat` immer **gemeinsam im selben Ordner** bleiben.
+### 3. Anwendung im Windows Explorer
+* **Per Drag & Drop:** Ziehe eine oder mehrere `.mxf`-Dateien direkt auf `ARD_ZDF_Fast_QC.bat` oder `ARD_ZDF_Deep_QC-inkl.Gamut.bat`.
+* **Per Rechtsklick („Senden an“):** Drücke `Win + R`, gib `shell:sendto` ein und bestätige mit Enter. Lege in diesem Ordner Verknüpfungen zu den beiden `.bat`-Dateien ab – anschließend lassen sich `.mxf`-Dateien im Explorer bequem per **Rechtsklick → Senden an** prüfen.
 
 ---
 
-## ▶️ Verwendung
+## ⚠️ Wichtiger Hinweis (Disclaimer)
 
-* **Per Drag & Drop:** Ziehe eine oder mehrere `.mxf`-Dateien im Windows Explorer direkt auf `ARD_ZDF_Fast_QC.bat` oder `ARD_ZDF_Deep_QC.bat`.
-* **Per Rechtsklick („Senden an“):**
-  1. Drücke `Win + R`, gib `shell:sendto` ein und bestätige mit **Enter**.
-  2. Lege in diesem Ordner **Verknüpfungen** (keine Kopien!) zu `ARD_ZDF_Fast_QC.bat` und `ARD_ZDF_Deep_QC.bat` ab.
-  3. Klicke im Explorer mit der rechten Maustaste auf eine oder mehrere `.mxf`-Dateien und wähle **Senden an → ARD_ZDF_Fast_QC.bat** (bzw. **Deep_QC**).
-* Nach Abschluss wird der Prüfbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) im selben Ordner wie die `.mxf`-Datei gespeichert und automatisch im Editor geöffnet.
+Dieses Tool dient der **vorbereitenden technischen Selbstkontrolle** in der Postproduktion. Es ersetzt keine verbindliche Abnahmeprüfung durch zertifizierte Broadcast-QC-Systeme (z. B. *Cube-Tec MXF Legalizer*, *Telestream Vidchecker*, *Interra Baton*) und führt insbesondere **keinen zertifizierten PSE-Test** (Photosensitive Epilepsie nach ITU-R BT.1702) durch.
