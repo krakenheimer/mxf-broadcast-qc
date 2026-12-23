@@ -35,6 +35,8 @@ Für jede geprüfte `.mxf`-Datei wird automatisch ein detaillierter Textbericht 
 * **Short-Form-Check (< 30 Sekunden):** Zusätzliche Prüfung der *Maximum Short-Term Loudness* auf maximal `-18.0 LUFS` (gemäß EBU R128 S1 für Trailer/Promos).
 * **Mono-Kompatibilität (Phasenlage):** Berechnung des durchschnittlichen Korrelationsgrades zwischen Spur 1 (L) und Spur 2 (R) zur Erkennung von Verpolungen (`Korrelation < 0`).
 
+> **Hinweis zum Audio-Layout:** Die Scripte gehen davon aus, dass auf **Spur 1+2 der Sendeton** liegt; Lautheits-, Tonloch- und Phasenprüfung werden nur auf diesen Spuren durchgeführt. **Dolby 5.1 wird aktuell nicht unterstützt.**
+
 ### 3. Bild- & Tonfehler-Erkennung
 * **Schwarzbilder (`blackdetect`):** Erkennt Schwarzblenden oder unabsichtliche Lücken ab `0.5 Sekunden` Dauer und listet *TC In*, *TC Out* und Dauer auf.
 * **Tonlöcher (`silencedetect`):** Erkennt digitale Stille (`< -60 dBFS`) ab `2.0 Sekunden` Dauer mit exaktem Timecode.
