@@ -64,7 +64,7 @@ Beide Plattformen benötigen **FFmpeg** (inkl. `ffprobe`) und **MediaInfo** (opt
 
 * **macOS (via [Homebrew](https://brew.sh)):**
   ```bash
-  brew install ffmpeg mediainfo
+  brew install ffmpeg-full mediainfo
   ```
 * **Windows (via `winget` in PowerShell / Eingabeaufforderung):**
   ```bat
