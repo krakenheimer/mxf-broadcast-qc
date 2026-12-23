@@ -1,4 +1,4 @@
-param([Parameter(ValueFromRemainingArguments=$true)][string[]]$Files)
+﻿param([Parameter(ValueFromRemainingArguments=$true)][string[]]$Files)
 
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
 [Threading.Thread]::CurrentThread.CurrentCulture = $Invariant
