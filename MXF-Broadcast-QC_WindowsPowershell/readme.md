@@ -2,7 +2,7 @@
 
 Automatisierte Qualitätskontrolle (QC) für `.mxf`-Sendefiles (HD / SDR) unter **Windows** auf Basis von `FFmpeg` und `MediaInfo`.
 
-Die Skripte dienen als schneller „Gatekeeper“-Check direkt nach dem Export aus der Postproduktion, um technische Formfehler, Pegelüberschreitungen oder Schnittfehler aufzuspüren, **bevor** das Material zur verbindlichen technischen Abnahme an die öffentlich-rechtlichen Sendeanstalten (**ARD, ZDF, ORF, ARTE**) ausgeliefert wird. Die Prüfung ist auf HD-Produktionen (`1920×1080`) im SDR-Farbraum (`ITU-R BT.709`) ausgelegt; UHD/4K- sowie HDR-Formate werden nicht berücksichtigt.
+Die Scripte dienen als schnelle Prüfung ob die Vorgaben zur Anlieferung von Sendefiles an die öffentlich-rechtlichen Sendeanstalten (**ARD, ZDF, ORF, ARTE**) eingehalten werden. Geprüft werden exportierte MXF auf technische Formfehler, Pegelüberschreitungen oder Schnittfehler, **bevor** das Material zur verbindlichen technischen Abnahme ausgeliefert wird. Die Prüfung ist auf HD-Produktionen (`1920×1080`) im SDR-Farbraum (`ITU-R BT.709`) ausgelegt; UHD/4K- sowie HDR-Formate werden nicht berücksichtigt.
 
 ---
 
@@ -20,7 +20,7 @@ Die Skripte dienen als schneller „Gatekeeper“-Check direkt nach dem Export a
 | Dateien | Einsatzbereich |
 | :--- | :--- |
 | **`ARD_ZDF_Fast_QC.ps1`** + **`ARD_ZDF_Fast_QC.bat`** | Schneller Standard-Check (Dateiname, Start-Timecode `10:00:00:00`, HD-Auflösung, 8–16 diskrete Mono-Spuren, EBU R128, Phasenkorrelation, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
-| **`ARD_ZDF_Deep_QC-inkl.Gamut.ps1`** + **`ARD_ZDF_Deep_QC-inkl.Gamut.bat`** | Erweiterter Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame (Alarm ab > 1 % illegaler Pixel). |
+| **`ARD_ZDF_Deep_QC.ps1`** + **`ARD_ZDF_Deep_QC.bat`** | Erweiterter Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame (Alarm ab > 1 % illegaler Pixel). |
 
 > **Hinweis zum 5-Frame-Intervall (Performance-Kompromiss):** Die pixelweise Farbraum- und Pegelanalyse (`signalstats`) ist sehr rechenintensiv und würde bei einer Vollprüfung jedes einzelnen Einzelbildes (25 fps) die Verarbeitungszeit erheblich verlängern. Die stichprobenartige Prüfung **jedes 5. Frames** (alle `0,2 Sekunden`) hält die Laufzeit des Deep-QC hoch und erkennt anhaltende Pegelüberschreitungen zuverlässig (lediglich extrem kurze Blitz-Artefakte von 1–4 Frames Dauer könnten dabei durch das Raster fallen).
 
@@ -39,11 +39,11 @@ winget install Gyan.FFmpeg MediaArea.MediaInfo
 *(Starte danach geöffnete Explorer-/Terminal-Fenster einmal neu, damit die System-Umgebungsvariable `PATH` aktualisiert wird.)*
 
 ### 2. Ordner ablegen
-1. Lege die vier Dateien (`ARD_ZDF_Fast_QC.ps1`, `ARD_ZDF_Fast_QC.bat`, `ARD_ZDF_Deep_QC-inkl.Gamut.ps1`, `ARD_ZDF_Deep_QC-inkl.Gamut.bat`) gemeinsam an einem dauerhaften Ort ab (z. B. `C:\Tools\MXF-Broadcast-QC_WindowsPowershell\`).
+1. Lege die vier Dateien (`ARD_ZDF_Fast_QC.ps1`, `ARD_ZDF_Fast_QC.bat`, `ARD_ZDF_Deep_QC.ps1`, `ARD_ZDF_Deep_QC.bat`) gemeinsam an einem dauerhaften Ort ab (z. B. `C:\Tools\MXF-Broadcast-QC_WindowsPowershell\`).
 2. **Wichtig:** Die `.bat`-Starter-Dateien und die `.ps1`-Skripte müssen immer **im selben Ordner** liegen – eine manuelle Pfadanpassung ist nicht erforderlich.
 
 ### 3. Anwendung im Windows Explorer
-* **Per Drag & Drop:** Ziehe eine oder mehrere `.mxf`-Dateien direkt auf `ARD_ZDF_Fast_QC.bat` oder `ARD_ZDF_Deep_QC-inkl.Gamut.bat`.
+* **Per Drag & Drop:** Ziehe eine oder mehrere `.mxf`-Dateien direkt auf `ARD_ZDF_Fast_QC.bat` oder `ARD_ZDF_Deep_QC.bat`.
 * **Per Rechtsklick („Senden an“):** Drücke `Win + R`, gib `shell:sendto` ein und bestätige mit Enter. Lege in diesem Ordner Verknüpfungen zu den beiden `.bat`-Dateien ab – anschließend lassen sich `.mxf`-Dateien im Explorer bequem per **Rechtsklick → Senden an** prüfen.
 
 ---

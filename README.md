@@ -2,7 +2,7 @@
 
 Automatisierte Qualitätskontrolle (QC) für `.mxf`-Sendefiles (HD / SDR) unter **macOS** und **Windows** auf Basis von `FFmpeg` und `MediaInfo`.
 
-Die Skripte dienen als schneller „Gatekeeper“-Check direkt nach dem Export aus der Postproduktion, um technische Formfehler, Pegelüberschreitungen oder Schnittfehler aufzuspüren, **bevor** das Material zur verbindlichen technischen Abnahme an die öffentlich-rechtlichen Sendeanstalten (**ARD, ZDF, ORF, ARTE**) ausgeliefert wird. Die Prüfung ist auf HD-Produktionen (`1920×1080`) im SDR-Farbraum (`ITU-R BT.709`) ausgelegt; UHD/4K- sowie HDR-Formate werden nicht berücksichtigt.
+Die Scripte dienen als schnelle Prüfung ob die Vorgaben zur Anlieferung von Sendefiles an die öffentlich-rechtlichen Sendeanstalten (**ARD, ZDF, ORF, ARTE**) eingehalten werden. Geprüft werden exportierte MXF auf technische Formfehler, Pegelüberschreitungen oder Schnittfehler, **bevor** das Material zur verbindlichen technischen Abnahme ausgeliefert wird. Die Prüfung ist auf HD-Produktionen (`1920×1080`) im SDR-Farbraum (`ITU-R BT.709`) ausgelegt; UHD/4K- sowie HDR-Formate werden nicht berücksichtigt.
 
 ---
 
@@ -51,7 +51,7 @@ Für jede geprüfte `.mxf`-Datei wird automatisch ein detaillierter Textbericht 
 | Variante | macOS (`MXF-Broadcast-QC_MacOS/`) | Windows (`MXF-Broadcast-QC_WindowsPowershell/`) | Einsatzbereich |
 | :--- | :--- | :--- | :--- |
 | **Fast-QC** | `ARD_ZDF_Fast_QC.workflow` | `ARD_ZDF_Fast_QC.ps1` + `ARD_ZDF_Fast_QC.bat` | Schneller Standard-Check (Dateiname, Timecode, HD-Auflösung, 8–16 Spuren, EBU R128, Phase, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
-| **Deep-QC** | `ARD_ZDF_Deep_QC-Inkl_Gamut.workflow` | `ARD_ZDF_Deep_QC-inkl.Gamut.ps1` + `ARD_ZDF_Deep_QC-inkl.Gamut.bat` | Erweiterter Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame. |
+| **Deep-QC** | `ARD_ZDF_Deep_QC.workflow` | `ARD_ZDF_Deep_QC.ps1` + `ARD_ZDF_Deep_QC.bat` | Erweiterter Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame. |
 
 ---
 
@@ -71,7 +71,7 @@ Beide Plattformen benötigen **FFmpeg** (inkl. `ffprobe`) und **MediaInfo** (opt
 
 ### 2. Einrichtung unter macOS (Finder → Schnellaktionen)
 1. Lade das Repository herunter und öffne den Ordner `MXF-Broadcast-QC_MacOS/`.
-2. Kopiere die beiden fertigen Automator-Pakete **`ARD_ZDF_Fast_QC.workflow`** und **`ARD_ZDF_Deep_QC-Inkl_Gamut.workflow`** in deinen Benutzer-Services-Ordner:
+2. Kopiere die beiden fertigen Automator-Pakete **`ARD_ZDF_Fast_QC.workflow`** und **`ARD_ZDF_Deep_QC.workflow`** in deinen Benutzer-Services-Ordner:
    ```text
    ~/Library/Services/
    ```
@@ -81,9 +81,9 @@ Beide Plattformen benötigen **FFmpeg** (inkl. `ffprobe`) und **MediaInfo** (opt
 
 ### 3. Einrichtung unter Windows (Explorer → „Senden an“ oder Drag & Drop)
 1. Lade das Repository herunter und entpacke den Ordner `MXF-Broadcast-QC_WindowsPowershell/` an einen beliebigen dauerhaften Ort (z. B. `C:\Tools\MXF-Broadcast-QC_WindowsPowershell\`).
-2. Im Ordner befinden sich die PowerShell-Skripte (`ARD_ZDF_Fast_QC.ps1` und `ARD_ZDF_Deep_QC-inkl.Gamut.ps1`) sowie die dazugehörigen Starter-Dateien (`ARD_ZDF_Fast_QC.bat` und `ARD_ZDF_Deep_QC-inkl.Gamut.bat`). Alle Dateien müssen **gemeinsam im selben Ordner** bleiben – eine manuelle Pfadanpassung ist nicht nötig.
+2. Im Ordner befinden sich die PowerShell-Skripte (`ARD_ZDF_Fast_QC.ps1` und `ARD_ZDF_Deep_QC.ps1`) sowie die dazugehörigen Starter-Dateien (`ARD_ZDF_Fast_QC.bat` und `ARD_ZDF_Deep_QC.bat`). Alle Dateien müssen **gemeinsam im selben Ordner** bleiben – eine manuelle Pfadanpassung ist nicht nötig.
 3. **Verwendung:**
-   * **Per Drag & Drop:** Ziehe eine oder mehrere `.mxf`-Dateien direkt auf `ARD_ZDF_Fast_QC.bat` oder `ARD_ZDF_Deep_QC-inkl.Gamut.bat`.
+   * **Per Drag & Drop:** Ziehe eine oder mehrere `.mxf`-Dateien direkt auf `ARD_ZDF_Fast_QC.bat` oder `ARD_ZDF_Deep_QC.bat`.
    * **Per Rechtsklick („Senden an“):** Drücke `Win + R`, gib `shell:sendto` ein und bestätige mit Enter. Lege in diesem Ordner Verknüpfungen zu den beiden `.bat`-Dateien ab – anschließend lassen sich `.mxf`-Dateien im Windows Explorer bequem per **Rechtsklick → Senden an** prüfen.
 
 ---
