@@ -33,13 +33,13 @@ Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_
 ## 🛠️ Voraussetzungen & Installation
 
 ### 1. Abhängigkeiten installieren (via [Homebrew](https://brew.sh))
-Öffne das **Terminal** und installiere `ffmpeg` sowie `mediainfo` (optional `bmx` für `mxf2raw`):
+Öffne das **Terminal** und installiere `ffmpeg-full` sowie `mediainfo` (optional `bmx` für `mxf2raw`):
 
 ```bash
-brew install ffmpeg mediainfo
+brew install ffmpeg-full mediainfo
 ```
 
-Für **Deep-QC** wird FFmpeg mit **zscale/libzimg** benötigt.
+> **Hinweis zu Homebrew:** Das Standard-`ffmpeg` wird ohne `--enable-libzimg` gebaut. Für **Deep-QC** wird daher `ffmpeg-full` benötigt, da dieses `zscale/libzimg` enthält.
 
 ### 2. Schnellaktionen installieren
 1. Kopiere die beiden Automator-Pakete **`ARD_ZDF_Fast_QC.workflow`** und **`ARD_ZDF_Deep_QC.workflow`** aus dem Ordner `MXF-Broadcast-QC_MacOS/` in folgenden Benutzerordner:
