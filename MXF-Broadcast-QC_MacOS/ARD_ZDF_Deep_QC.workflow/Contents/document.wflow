@@ -61,98 +61,510 @@
 					<key>COMMAND_STRING</key>
 					<string>#!/bin/zsh
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-command -v ffmpeg &>/dev/null || { osascript -e 'display alert "Fehlendes Tool" message "Bitte ffmpeg installieren."'; exit 1; }
-CTOOL=$(command -v mxf2raw &>/dev/null && echo "mxf2raw" || echo "mediainfo")
+export LC_ALL=C
 
-to_tc() { awk -v s="$1" -v tc="${2:-10:00:00:00}" 'BEGIN{split(tc,t,":");f=int(s*25+0.5)+(t[1]*3600+t[2]*60+t[3])*25+t[4];printf"%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25}'; }
+QC_VARIANT="deep"
+
+alert_missing() {
+    osascript -e "display alert \"Fehlendes Tool\" message \"$1\""
+    exit 1
+}
+
+for cmd in ffmpeg ffprobe; do
+    command -v "$cmd" &amp;&gt;/dev/null || alert_missing "Bitte $cmd installieren."
+done
+
+if command -v mxf2raw &amp;&gt;/dev/null; then
+    CTOOL="mxf2raw"
+elif command -v mediainfo &amp;&gt;/dev/null; then
+    CTOOL="mediainfo"
+else
+    alert_missing "Bitte MediaInfo oder mxf2raw installieren."
+fi
+
+if [[ "$QC_VARIANT" == "deep" ]]; then
+    REQUIRED_FILTERS="blackdetect signalstats metadata zscale geq ebur128 silencedetect aphasemeter ametadata"
+else
+    REQUIRED_FILTERS="blackdetect ebur128 silencedetect aphasemeter ametadata"
+fi
+FILTERS=$(ffmpeg -hide_banner -filters 2&gt;/dev/null)
+MISSING_FILTERS=""
+for filt in ${=REQUIRED_FILTERS}; do
+    grep -qw "$filt" &lt;&lt;&lt; "$FILTERS" || MISSING_FILTERS+="$filt "
+done
+if [[ -n "$MISSING_FILTERS" ]]; then
+    alert_missing "Fehlende FFmpeg-Filter: $MISSING_FILTERS"
+fi
+
+to_tc() {
+    awk -v s="$1" -v tc="${2:-10:00:00:00}" 'BEGIN {
+        if (tc !~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/) tc="10:00:00:00"
+        split(tc,t,":")
+        start=(t[1]*3600+t[2]*60+t[3])*25+t[4]
+        f=int(s*25+0.5)+start
+        printf "%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25
+    }'
+}
+
+add_warning() { W+="  -&gt; $1\n" }
+add_video_problem() { [[ -n "$VP" ]] &amp;&amp; VP+="; "; VP+="$1" }
+add_audio_problem() { [[ -n "$AP" ]] &amp;&amp; AP+="; "; AP+="$1" }
+add_summary() {
+    if [[ "$1" -eq 1 ]]; then
+        SUMMARY+="  [ OK ] $2\n\n"
+    else
+        SUMMARY+="  [FAIL] $2\n\n"
+    fi
+}
+
+if [[ "$QC_VARIANT" == "deep" ]]; then
+    RGB_EXPR='if(lt(r(X,Y),0)+gt(r(X,Y),1)+lt(g(X,Y),0)+gt(g(X,Y),1)+lt(b(X,Y),0)+gt(b(X,Y),1),0.92549,0.0625)'
+    VFILT="[0:v:0]split=2[v1][v2];[v1]blackdetect=d=0.5:pix_th=0.10[v];[v2]select='not(mod(n,5))',split=2[vy][vr];[vy]signalstats=stat=brng,metadata@YCBCR=mode=print:key=lavfi.signalstats.BRNG[vgy];[vr]zscale=matrixin=709:rangein=limited:matrix=709:range=full,format=gbrpf32le,geq=r='$RGB_EXPR':g='$RGB_EXPR':b='$RGB_EXPR',format=gray8,signalstats=stat=brng,metadata@RGB=mode=print:key=lavfi.signalstats.BRNG[vgr]"
+else
+    VFILT="[0:v:0]blackdetect=d=0.5:pix_th=0.10[v]"
+fi
+AFILT="[0:a:0][0:a:1]amerge=inputs=2,asplit=3[a1][a2][a3];[a1]ebur128=peak=true[ao1];[a2]silencedetect=n=-60dB:d=2.0[ao2];[a3]aphasemeter=video=0,ametadata@PHASE=mode=print:key=lavfi.aphasemeter.phase[ao3]"
 
 for f in "$@"; do
-    [[ "${f:l}" != *.mxf ]] && continue
-    REP="${f%.*}_Deep_QC.txt"; FN=$(basename "$f"); BASE="${FN%.*}"; W=""
+    [[ -f "$f" &amp;&amp; "${f:l}" == *.mxf ]] || continue
 
-    [[ "$BASE" =~ [^a-zA-Z0-9_-] ]] && W+="  [!] DATEINAME: Enthält Leerzeichen, Umlaute oder Sonderzeichen (ZDF-Pflicht: nur a-z, A-Z, 0-9, -, _)\n"
-
-    VINFO=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt,width,height,r_frame_rate,field_order,duration:stream_tags=timecode -of default=noprint_wrappers=1 "$f" 2>&1)
-    STC=$(echo "$VINFO" | awk -F= '/^TAG:timecode=/{print $2;exit}')
-    [[ -z "$STC" ]] && STC=$(ffprobe -v error -show_entries format_tags=timecode -of default=noprint_wrappers=1:nokey=1 "$f" | head -n1)
-    DUR=$(echo "$VINFO" | awk -F= '/^duration=/{print $2;exit}')
-    FLD=$(echo "$VINFO" | awk -F= '/^field_order=/{print $2;exit}')
-    FPS=$(echo "$VINFO" | awk -F= '/^r_frame_rate=/{print $2;exit}')
-    WID=$(echo "$VINFO" | awk -F= '/^width=/{print $2;exit}')
-    HGT=$(echo "$VINFO" | awk -F= '/^height=/{print $2;exit}')
-
-    [[ "$WID" != "1920" || "$HGT" != "1080" ]] && W+="  [!] AUFLÖSUNG: ${WID}x${HGT} (Skript prüft nur HD/SDR 1920x1080 – kein UHD/4K)\n"
-    [[ "$STC" != "10:00:00:00" ]] && W+="  [!] TIMECODE: Start-TC ist '${STC:-Fehlt}' (ARD/ZDF Soll: 10:00:00:00)\n"
-    [[ "$FPS" == "25/1" && "$FLD" == "progressive" ]] && W+="  [i] HINWEIS 1080p/25: ZDF OK; ARD nur nach Absprache\n"
-
-    AINFO=$(ffprobe -v error -select_streams a -show_entries stream=channels,sample_rate -of csv=p=0 "$f")
-    ACNT=$(echo "$AINFO" | grep -c .); SR=$(echo "$AINFO" | head -n1 | cut -d',' -f1); FCH=$(echo "$AINFO" | head -n1 | cut -d',' -f2)
-    [[ "$SR" != "48000" ]] && W+="  [!] AUDIO-TAKT: ${SR} Hz (Pflicht: 48000 Hz)\n"
-    if [[ "$FCH" != "1" ]]; then W+="  [!] AUDIO-LAYOUT: Nicht diskret mono (CHCOUNT=1 Pflicht)\n"
-    elif [[ "$ACNT" -lt 8 || "$ACNT" -gt 16 || $((ACNT%2)) -ne 0 ]]; then W+="  [!] AUDIO-SPUREN: Nur $ACNT Spuren (Pflicht: mindestens 8, max. 16 geradzahlig)\n"; fi
-
-    VFILT="[0:v:0]split=2[v1][v2];[v1]blackdetect=d=0.5:pix_th=0.10[v];[v2]select='not(mod(n\,5))',split=2[vy][vr];[vy]signalstats=stat=brng,metadata=mode=print:key=lavfi.signalstats.BRNG:prefix=YCBCR_[vgy];[vr]scale=in_color_matrix=bt709:out_range=tv,format=gbrp,signalstats=stat=brng,metadata=mode=print:key=lavfi.signalstats.BRNG:prefix=RGB_[vgr]"
-    if [[ "$ACNT" -ge 2 && "$FCH" == "1" ]]; then
-        LOG=$(ffmpeg -nostats -i "$f" -filter_complex "$VFILT;[0:a:0][0:a:1]amerge=inputs=2,asplit=3[a1][a2][a3];[a1]ebur128=peak=true[ao1];[a2]silencedetect=n=-60dB:d=2.0[ao2];[a3]aphasemeter=video=0[ao3]" -map "[v]" -map "[vgy]" -map "[vgr]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2>&1)
+    if [[ "$QC_VARIANT" == "deep" ]]; then
+        REP="${f%.*}_Deep_QC.txt"
     else
-        LOG=$(ffmpeg -nostats -i "$f" -filter_complex "$VFILT" -map "[v]" -map "[vgy]" -map "[vgr]" -f null - 2>&1)
+        REP="${f%.*}_Fast_QC.txt"
+    fi
+    FN=$(basename "$f")
+    BASE="${FN%.*}"
+    W=""
+    NOTES=""
+    VP=""
+    AP=""
+    FILE_OK=1
+    CV_OK=1
+    TC_OK=1
+    AUDIO_OK=1
+    ERR_OK=1
+    GAMUT_OK=1
+
+    if [[ "$BASE" =~ [^a-zA-Z0-9_-] ]]; then
+        FILE_OK=0
+        add_warning "DATEINAME: Enthält Leerzeichen, Umlaute oder Sonderzeichen (ZDF-Pflicht: nur a-z, A-Z, 0-9, -, _)"
     fi
 
-    EBU=$(echo "$LOG" | awk '/Summary:/,0')
-    LUFS=$(echo "$EBU" | awk '/I:/{print $2;exit}'); LRA=$(echo "$EBU" | awk '/LRA:/{print $2;exit}'); PEAK=$(echo "$EBU" | awk '/Peak:/{print $2;exit}')
-    MAX_ST=$(echo "$LOG" | grep -oE "S:\s*-?[0-9.]+" | awk '{print $2}' | sort -rn | head -n1)
-    PHASE=$(echo "$LOG" | grep -oE "lavfi.aphasemeter.phase=-?[0-9.]+" | cut -d'=' -f2 | awk '{s+=$1;n++}END{if(n>0)printf"%.2f",s/n}')
+    VINFO=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,profile,pix_fmt,width,height,r_frame_rate,field_order,duration:stream_tags=timecode -of default=noprint_wrappers=1 "$f" 2&gt;&amp;1)
+    STC=$(printf '%s\n' "$VINFO" | sed -n 's/^TAG:timecode=//p' | head -n1)
+    if [[ -z "$STC" ]]; then
+        STC=$(ffprobe -v error -show_entries format_tags=timecode -of default=noprint_wrappers=1:nokey=1 "$f" 2&gt;/dev/null | head -n1)
+    fi
+    STC_DISPLAY=${STC:-Fehlt}
+    CODEC=$(printf '%s\n' "$VINFO" | sed -n 's/^codec_name=//p' | head -n1)
+    PROFILE=$(printf '%s\n' "$VINFO" | sed -n 's/^profile=//p' | head -n1)
+    WID=$(printf '%s\n' "$VINFO" | sed -n 's/^width=//p' | head -n1)
+    HGT=$(printf '%s\n' "$VINFO" | sed -n 's/^height=//p' | head -n1)
+    FPS=$(printf '%s\n' "$VINFO" | sed -n 's/^r_frame_rate=//p' | head -n1)
+    FLD=$(printf '%s\n' "$VINFO" | sed -n 's/^field_order=//p' | head -n1)
+    DUR=$(printf '%s\n' "$VINFO" | sed -n 's/^duration=//p' | head -n1)
+    [[ -z "$WID" ]] &amp;&amp; WID="0"
+    [[ -z "$HGT" ]] &amp;&amp; HGT="0"
+    [[ -z "$FPS" ]] &amp;&amp; FPS="Unbekannt"
+    [[ -z "$FLD" ]] &amp;&amp; FLD="Unbekannt"
+    [[ -z "$DUR" ]] &amp;&amp; DUR="999"
 
-    [[ -n "$LUFS" && $(awk -v v="$LUFS" 'BEGIN{print(v<-23.5||v>-22.5)}') -eq 1 ]] && W+="  [!] LAUTHEIT: ${LUFS} LUFS (Soll: -23.0 ±0.5)\n"
-    [[ -n "$PEAK" && $(awk -v v="$PEAK" 'BEGIN{print(v>-1.0)}') -eq 1 ]] && W+="  [!] TRUE PEAK: ${PEAK} dBTP (Max: -1.0)\n"
-    [[ -n "$LRA" && $(awk -v v="$LRA" 'BEGIN{print(v>20.0)}') -eq 1 ]] && W+="  [!] DYNAMIK (LRA): ${LRA} LU (Max: 20.0)\n"
-    [[ -n "$DUR" && -n "$MAX_ST" && $(awk -v d="$DUR" -v s="$MAX_ST" 'BEGIN{print(d<30.0&&s>-18.0)}') -eq 1 ]] && W+="  [!] SHORT-FORM (<30s): Max ST ${MAX_ST} LUFS (Max: -18.0)\n"
-    [[ -n "$PHASE" && $(awk -v p="$PHASE" 'BEGIN{print(p<0.0)}') -eq 1 ]] && W+="  [!] PHASENFEHLER: Korrelation ${PHASE} (< 0)\n"
-
-    GAMUT=$(echo "$LOG" | awk -v tc="${STC:-10:00:00:00}" '
-        function s2tc(s,o,f){f=int(s*25+0.5)+o;return sprintf("%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25)}
-        BEGIN{split(tc,t,":");off=(t[1]*3600+t[2]*60+t[3])*25+t[4]}
-        /pts_time:/{for(i=1;i<=NF;i++)if($i~/^pts_time:/){split($i,a,":");pt=a[2]}}
-        /YCBCR_lavfi\.signalstats\.BRNG=/{split($0,b,"=");if(b[2]+0>0.01 && yc<20){printf"  [YCbCr] TC: %s | Illegale Pixel: %.1f%%\n",s2tc(pt,off),b[2]*100;yc++}}
-        /RGB_lavfi\.signalstats\.BRNG=/{split($0,b,"=");if(b[2]+0>0.01 && rc<20){printf"  [RGB]   TC: %s | Out-of-Gamut Pixel: %.1f%%\n",s2tc(pt,off),b[2]*100;rc++}}
-    ')
-    if [[ -n "$GAMUT" ]]; then
-        W+="  [!] GAMUT / PEGEL: Illegale YCbCr- oder BT.709-RGB-Pegel > 1% gefunden (Abschnitt 5)\n"
-        GAMUT+="\n  [i] EMPFEHLUNG ZUR BEHEBUNG (LEGALIZER / LIMITER):\n      Prüfen Sie, ob im Schnittprogramm ein Broadcast-Limiter aktiv und korrekt auf\n      ITU-R BT.709 / EBU R103 eingestellt ist (keine Clipping-Werte > 100% / < 0%):\n      - Avid Media Composer: \"Safe Color Limiter\" (Composite/Luminance: 16–235 / 0–100%, RGB Gamut: 16–235 / -5% bis +105%)\n      - Adobe Premiere Pro:  \"Video Limiter\" (Clip Level: 100 IRE, Gamut Warning / Compression: Rec.709 / EBU R103)\n      - DaVinci Resolve:     \"Color Space Transform\" / \"Gamut Limiter\" (Rec.709, Output Range: Video 16–235 / 64–940 in 10-Bit)\n"
+    if [[ "$FPS" == "25/1" ]]; then
+        FPS_LABEL="25 fps"
+    else
+        FPS_LABEL="$FPS fps"
+        CV_OK=0
+        add_video_problem "Bildrate $FPS"
+        add_warning "BILDRATE: $FPS (Pflicht: 25 fps)"
+    fi
+    CODEC_LABEL="$CODEC"
+    [[ -n "$PROFILE" ]] &amp;&amp; CODEC_LABEL="$CODEC ($PROFILE)"
+    if [[ -z "$CODEC" ]]; then
+        CV_OK=0
+        add_video_problem "Codec nicht ermittelbar"
+        add_warning "CODEC: Codec nicht ermittelbar"
+    fi
+    if [[ "$WID" != "1920" || "$HGT" != "1080" ]]; then
+        CV_OK=0
+        add_video_problem "Auflösung ${WID}x${HGT}"
+        add_warning "AUFLÖSUNG: ${WID}x${HGT} (Skript prüft nur HD/SDR 1920x1080 – kein UHD/4K)"
+    fi
+    if [[ "$STC" != "10:00:00:00" ]]; then
+        TC_OK=0
+        add_warning "TIMECODE: Start-TC ist '$STC_DISPLAY' (ARD/ZDF Soll: 10:00:00:00)"
+    fi
+    if [[ "$FPS" == "25/1" &amp;&amp; "$FLD" == "progressive" ]]; then
+        NOTES+="  -&gt; HINWEIS 1080p/25: ZDF OK; ARD nur nach Absprache\n"
     fi
 
-    BLK=""; while IFS= read -r l; do
-        s=$(echo "$l" | sed -n 's/.*black_start:\([0-9.]*\).*/\1/p'); e=$(echo "$l" | sed -n 's/.*black_end:\([0-9.]*\).*/\1/p'); d=$(echo "$l" | sed -n 's/.*black_duration:\([0-9.]*\).*/\1/p')
-        [[ -n "$s" ]] && BLK+="  TC In: $(to_tc "$s" "$STC") | TC Out: $(to_tc "$e" "$STC") | Dauer: ${d}s\n"
-    done < <(echo "$LOG" | grep "black_start:")
-    [[ -n "$BLK" ]] && W+="  [!] SCHWARZBILDER gefunden (Abschnitt 3)\n"
+    if [[ "$CTOOL" == "mxf2raw" ]]; then
+        CINFO=$(mxf2raw -i "$f" 2&gt;&amp;1)
+    else
+        CINFO=$(mediainfo "$f" 2&gt;&amp;1)
+    fi
+    if ! grep -Eqi 'OP-?1a' &lt;&lt;&lt; "$CINFO"; then
+        CV_OK=0
+        add_video_problem "Container nicht MXF OP1a"
+        add_warning "CONTAINER: Nicht MXF OP1a"
+    fi
 
-    SIL=""; stmp=""; while IFS= read -r l; do
-        if [[ "$l" == *"silence_start:"* ]]; then stmp=$(echo "$l" | sed -n 's/.*silence_start:\([0-9.]*\).*/\1/p')
-        elif [[ "$l" == *"silence_end:"* && -n "$stmp" ]]; then
-            e=$(echo "$l" | sed -n 's/.*silence_end:\([0-9.]*\).*/\1/p'); d=$(echo "$l" | sed -n 's/.*silence_duration:\([0-9.]*\).*/\1/p')
-            SIL+="  TC In: $(to_tc "$stmp" "$STC") | TC Out: $(to_tc "$e" "$STC") | Dauer: ${d}s\n"; stmp=""
+    AINFO=$(ffprobe -v error -select_streams a -show_entries stream=sample_rate,channels -of csv=p=0 "$f" 2&gt;/dev/null | grep -E '^[0-9]+,[0-9]+$')
+    ACNT=$(printf '%s\n' "$AINFO" | grep -c .)
+    RATES=$(printf '%s\n' "$AINFO" | cut -d',' -f1 | sort -u)
+    CHANNELS=$(printf '%s\n' "$AINFO" | cut -d',' -f2 | sort -u)
+    SR=$(printf '%s\n' "$RATES" | paste -sd '/' -)
+    if [[ $(printf '%s\n' "$CHANNELS" | grep -c .) -eq 1 ]]; then
+        FCH="$CHANNELS"
+    else
+        FCH="0"
+    fi
+    [[ -z "$SR" ]] &amp;&amp; SR="0"
+
+    if [[ "$SR" != "48000" ]]; then
+        AUDIO_OK=0
+        add_audio_problem "Abtastrate $SR Hz"
+        add_warning "AUDIO-TAKT: $SR Hz (Pflicht: 48000 Hz)"
+    fi
+    if [[ "$FCH" != "1" ]]; then
+        AUDIO_OK=0
+        add_audio_problem "nicht diskret mono"
+        add_warning "AUDIO-LAYOUT: Nicht diskret mono (CHCOUNT=1 Pflicht)"
+    fi
+    if [[ "$ACNT" -lt 8 || "$ACNT" -gt 16 || $((ACNT%2)) -ne 0 ]]; then
+        AUDIO_OK=0
+        add_audio_problem "$ACNT Audiospuren"
+        add_warning "AUDIO-SPUREN: $ACNT Spuren (Pflicht: mindestens 8, max. 16 geradzahlig)"
+    fi
+
+    AUDIO_ANALYSIS=0
+    [[ "$ACNT" -ge 2 &amp;&amp; "$FCH" == "1" ]] &amp;&amp; AUDIO_ANALYSIS=1
+
+    if [[ "$QC_VARIANT" == "deep" ]]; then
+        if [[ "$AUDIO_ANALYSIS" -eq 1 ]]; then
+            LOG=$(ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFILT;$AFILT" -map "[v]" -map "[vgy]" -map "[vgr]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2&gt;&amp;1)
+        else
+            LOG=$(ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFILT" -map "[v]" -map "[vgy]" -map "[vgr]" -f null - 2&gt;&amp;1)
         fi
-    done < <(echo "$LOG" | grep -E "silence_(start|end):")
-    [[ -n "$SIL" ]] && W+="  [!] TONLÖCHER gefunden (Abschnitt 4)\n"
+    else
+        if [[ "$AUDIO_ANALYSIS" -eq 1 ]]; then
+            LOG=$(ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFILT;$AFILT" -map "[v]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2&gt;&amp;1)
+        else
+            LOG=$(ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFILT" -map "[v]" -f null - 2&gt;&amp;1)
+        fi
+    fi
+    EXIT_CODE=$?
 
-    CINFO=$([[ "$CTOOL" == "mxf2raw" ]] && mxf2raw -i "$f" 2>&1 || mediainfo "$f" 2>&1)
-    ! echo "$CINFO" | grep -Eqi "OP-?1a" && W+="  [!] CONTAINER: Nicht MXF OP1a\n"
+    LUFS=""
+    LRA=""
+    PEAK=""
+    MAX_ST=""
+    PHASE=""
+    EBU=""
+
+    if [[ "$EXIT_CODE" -ne 0 ]]; then
+        AUDIO_OK=0
+        ERR_OK=0
+        [[ "$QC_VARIANT" == "deep" ]] &amp;&amp; GAMUT_OK=0
+        add_audio_problem "FFmpeg-Analyse fehlgeschlagen"
+        add_warning "ANALYSE: FFmpeg-Fehler (Exit-Code $EXIT_CODE); Fehlerlog im Report"
+    else
+        EBU=$(printf '%s\n' "$LOG" | awk '/Summary:/{flag=1} flag')
+        if [[ "$AUDIO_ANALYSIS" -eq 1 ]]; then
+            LUFS=$(printf '%s\n' "$EBU" | awk '$1=="I:"{print $2;exit}')
+            LRA=$(printf '%s\n' "$EBU" | awk '$1=="LRA:"{print $2;exit}')
+            PEAK=$(printf '%s\n' "$EBU" | awk '$1=="Peak:"{print $2;exit}')
+            MAX_ST=$(printf '%s\n' "$LOG" | grep -oE 'S:[[:space:]]*-?[0-9.]+' | sed 's/^S:[[:space:]]*//' | sort -rn | head -n1)
+            PHASE=$(printf '%s\n' "$LOG" | grep -oE 'lavfi\.aphasemeter\.phase=-?[0-9.]+' | cut -d= -f2 | awk '{s+=$1;n++}END{if(n&gt;0)printf"%.2f",s/n}')
+
+            if [[ -z "$EBU" ]]; then
+                AUDIO_OK=0
+                add_audio_problem "EBU R128 nicht messbar"
+                add_warning "EBU R128: Keine Zusammenfassung im FFmpeg-Log"
+            else
+                if [[ -z "$LUFS" ]]; then
+                    AUDIO_OK=0
+                    add_audio_problem "Lautheit nicht messbar"
+                    add_warning "LAUTHEIT: Kein Integrated-Loudness-Wert im EBU-R128-Summary"
+                elif [[ $(awk -v v="$LUFS" 'BEGIN{print(v&lt;-23.5||v&gt;-22.5)}') -eq 1 ]]; then
+                    AUDIO_OK=0
+                    add_audio_problem "Lautheit $LUFS LUFS"
+                    add_warning "LAUTHEIT: $LUFS LUFS (Soll: -23.0 ±0.5)"
+                fi
+                if [[ -z "$PEAK" ]]; then
+                    AUDIO_OK=0
+                    add_audio_problem "True Peak nicht messbar"
+                    add_warning "TRUE PEAK: Kein True-Peak-Wert im EBU-R128-Summary"
+                elif [[ $(awk -v v="$PEAK" 'BEGIN{print(v&gt;-1.0)}') -eq 1 ]]; then
+                    AUDIO_OK=0
+                    add_audio_problem "True Peak $PEAK dBTP"
+                    add_warning "TRUE PEAK: $PEAK dBTP (Max: -1.0)"
+                fi
+                if [[ -z "$LRA" ]]; then
+                    AUDIO_OK=0
+                    add_audio_problem "LRA nicht messbar"
+                    add_warning "DYNAMIK (LRA): Kein LRA-Wert im EBU-R128-Summary"
+                elif [[ $(awk -v v="$LRA" 'BEGIN{print(v&gt;20.0)}') -eq 1 ]]; then
+                    AUDIO_OK=0
+                    add_audio_problem "LRA $LRA LU"
+                    add_warning "DYNAMIK (LRA): $LRA LU (Max: 20.0)"
+                fi
+            fi
+
+            if [[ -n "$MAX_ST" &amp;&amp; $(awk -v d="$DUR" -v s="$MAX_ST" 'BEGIN{print(d&lt;30.0&amp;&amp;s&gt;-18.0)}') -eq 1 ]]; then
+                AUDIO_OK=0
+                add_audio_problem "Short-Term $MAX_ST LUFS"
+                add_warning "SHORT-FORM (&lt;30s): Max ST $MAX_ST LUFS (Max: -18.0)"
+            fi
+            if [[ -z "$PHASE" ]]; then
+                AUDIO_OK=0
+                add_audio_problem "Korrelation nicht messbar"
+                add_warning "PHASENFEHLER: Keine Korrelationswerte im FFmpeg-Log"
+            elif [[ $(awk -v p="$PHASE" 'BEGIN{print(p&lt;0.0)}') -eq 1 ]]; then
+                AUDIO_OK=0
+                add_audio_problem "Korrelation $PHASE"
+                add_warning "PHASENFEHLER: Korrelation $PHASE (&lt; 0)"
+            fi
+        fi
+    fi
+
+    ITEXT=${LUFS:-n/a}
+    PEAKTEXT=${PEAK:-n/a}
+    LRATEXT=${LRA:-n/a}
+    MAXSTTEXT=${MAX_ST:-n/a}
+    PHASETEXT=${PHASE:-n/a}
+
+    BLK=""
+    while IFS= read -r l; do
+        [[ "$l" == *black_start:* ]] || continue
+        s=$(printf '%s\n' "$l" | sed -n 's/.*black_start:[[:space:]]*\([0-9.]*\).*/\1/p')
+        e=$(printf '%s\n' "$l" | sed -n 's/.*black_end:[[:space:]]*\([0-9.]*\).*/\1/p')
+        d=$(printf '%s\n' "$l" | sed -n 's/.*black_duration:[[:space:]]*\([0-9.]*\).*/\1/p')
+        if [[ -n "$s" &amp;&amp; -n "$e" &amp;&amp; -n "$d" ]]; then
+            BLK+="  TC In: $(to_tc "$s" "$STC") | TC Out: $(to_tc "$e" "$STC") | Dauer: ${d}s\n"
+        fi
+    done &lt; &lt;(printf '%s\n' "$LOG" | grep 'black_start:')
+    if [[ -n "$BLK" ]]; then
+        ERR_OK=0
+        add_warning "SCHWARZBILDER gefunden (Abschnitt 3)"
+    fi
+
+    SIL=""
+    stmp=""
+    while IFS= read -r l; do
+        if [[ "$l" == *"silence_start:"* ]]; then
+            stmp=$(printf '%s\n' "$l" | sed -n 's/.*silence_start:[[:space:]]*\([0-9.]*\).*/\1/p')
+        elif [[ "$l" == *"silence_end:"* &amp;&amp; -n "$stmp" ]]; then
+            e=$(printf '%s\n' "$l" | sed -n 's/.*silence_end:[[:space:]]*\([0-9.]*\).*/\1/p')
+            d=$(printf '%s\n' "$l" | sed -n 's/.*silence_duration:[[:space:]]*\([0-9.]*\).*/\1/p')
+            SIL+="  TC In: $(to_tc "$stmp" "$STC") | TC Out: $(to_tc "$e" "$STC") | Dauer: ${d}s\n"
+            stmp=""
+        fi
+    done &lt; &lt;(printf '%s\n' "$LOG" | grep -E 'silence_(start|end):')
+    if [[ -n "$SIL" ]]; then
+        ERR_OK=0
+        add_warning "TONLÖCHER gefunden (Abschnitt 4)"
+    fi
+
+    GAMUT=""
+    if [[ "$QC_VARIANT" == "deep" ]]; then
+        GAMUT_Y=$(printf '%s\n' "$LOG" | awk -v tc="${STC:-10:00:00:00}" '
+            function s2tc(s,o,f){f=int(s*25+0.5)+o;return sprintf("%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25)}
+            BEGIN{split(tc,t,":");off=(t[1]*3600+t[2]*60+t[3])*25+t[4]}
+            /metadata@YCBCR/ &amp;&amp; /pts_time:/{for(i=1;i&lt;=NF;i++)if($i~/^pts_time:/){split($i,a,":");pt=a[2]}}
+            /metadata@YCBCR/ &amp;&amp; /lavfi.signalstats.BRNG=/{split($0,b,"=");if(b[2]+0&gt;0.01 &amp;&amp; yc&lt;20){printf"  [YCbCr] TC: %s | Illegale Pixel: %.1f%%\n",s2tc(pt,off),b[2]*100;yc++}}
+        ')
+        GAMUT_R=$(printf '%s\n' "$LOG" | awk -v tc="${STC:-10:00:00:00}" '
+            function s2tc(s,o,f){f=int(s*25+0.5)+o;return sprintf("%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25)}
+            BEGIN{split(tc,t,":");off=(t[1]*3600+t[2]*60+t[3])*25+t[4]}
+            /metadata@RGB/ &amp;&amp; /pts_time:/{for(i=1;i&lt;=NF;i++)if($i~/^pts_time:/){split($i,a,":");pt=a[2]}}
+            /metadata@RGB/ &amp;&amp; /lavfi.signalstats.BRNG=/{split($0,b,"=");if(b[2]+0&gt;0.01 &amp;&amp; rc&lt;20){printf"  [RGB]   TC: %s | Out-of-Gamut Pixel: %.1f%%\n",s2tc(pt,off),b[2]*100;rc++}}
+        ')
+        if [[ -n "$GAMUT_Y" &amp;&amp; -n "$GAMUT_R" ]]; then
+            GAMUT="$GAMUT_Y"$'\n'"$GAMUT_R"
+        else
+            GAMUT="$GAMUT_Y$GAMUT_R"
+        fi
+        if [[ -n "$GAMUT" ]]; then
+            GAMUT_OK=0
+            add_warning "GAMUT / PEGEL: Illegale YCbCr- und/oder BT.709-RGB-Pegel &gt; 1% gefunden (Abschnitt 5)"
+            GAMUT+="\n  [i] EMPFEHLUNG ZUR BEHEBUNG (LEGALIZER / LIMITER):\n      Prüfen Sie, ob im Schnittprogramm ein Broadcast-Limiter aktiv und korrekt auf\n      ITU-R BT.709 / EBU R103 eingestellt ist (keine Clipping-Werte &gt; 100% / &lt; 0%):\n      - Avid Media Composer: \"Safe Color Limiter\" (Composite/Luminance: 16–235 / 0–100%, RGB Gamut: 16–235 / -5% bis +105%)\n      - Adobe Premiere Pro:  \"Video Limiter\" (Clip Level: 100 IRE, Gamut Warning / Compression: Rec.709 / EBU R103)\n      - DaVinci Resolve:     \"Color Space Transform\" / \"Gamut Limiter\" (Rec.709, Output Range: Video 16–235 / 64–940 in 10-Bit)\n"
+        fi
+        [[ "$EXIT_CODE" -ne 0 ]] &amp;&amp; GAMUT_OK=0
+    fi
+
+    FAIL=0
+    [[ "$FILE_OK" -eq 0 ]] &amp;&amp; FAIL=$((FAIL+1))
+    [[ "$CV_OK" -eq 0 ]] &amp;&amp; FAIL=$((FAIL+1))
+    [[ "$TC_OK" -eq 0 ]] &amp;&amp; FAIL=$((FAIL+1))
+    [[ "$AUDIO_OK" -eq 0 ]] &amp;&amp; FAIL=$((FAIL+1))
+    [[ "$ERR_OK" -eq 0 ]] &amp;&amp; FAIL=$((FAIL+1))
+    [[ "$QC_VARIANT" == "deep" &amp;&amp; "$GAMUT_OK" -eq 0 ]] &amp;&amp; FAIL=$((FAIL+1))
+    if [[ "$FAIL" -eq 0 ]]; then
+        HEADER="QC-ERGEBNIS:  [ OK ] KEINE ABWEICHUNGEN GEFUNDEN"
+    else
+        POINT="Punkte"
+        [[ "$FAIL" -eq 1 ]] &amp;&amp; POINT="Punkt"
+        HEADER="QC-ERGEBNIS:  [ X ] FEHLER / ABWEICHUNGEN GEFUNDEN ($FAIL $POINT prüfen)"
+    fi
+
+    if [[ "$FILE_OK" -eq 1 ]]; then
+        FILE_TEXT="Dateiname (keine Leerzeichen/Sonderzeichen)"
+    else
+        FILE_TEXT="Dateiname: unerlaubte Zeichen (nur a-z, A-Z, 0-9, -, _)"
+    fi
+    if [[ "$CV_OK" -eq 1 ]]; then
+        CV_TEXT="Container &amp; Video (MXF OP1a, ${WID}x${HGT}, $FPS_LABEL, $CODEC_LABEL)"
+    else
+        CV_TEXT="Container &amp; Video: $VP"
+    fi
+    if [[ "$TC_OK" -eq 1 ]]; then
+        TC_TEXT="Start-Timecode: 10:00:00:00"
+    else
+        TC_TEXT="Start-Timecode: '$STC_DISPLAY' -&gt; Soll: 10:00:00:00"
+    fi
+    if [[ "$AUDIO_OK" -eq 1 ]]; then
+        AUDIO_TEXT="Audio-Layout &amp; Lautheit ($ACNT Tracks, $ITEXT LUFS, $PEAKTEXT dBTP, Korrelation: $PHASETEXT)"
+    else
+        AUDIO_TEXT="Audio-Layout &amp; Lautheit: $AP"
+    fi
+    if [[ "$ERR_OK" -eq 1 ]]; then
+        ERR_TEXT="Schwarzbilder &amp; Tonlöcher (keine Auffälligkeiten)"
+    elif [[ "$EXIT_CODE" -ne 0 ]]; then
+        ERR_TEXT="Schwarzbilder &amp; Tonlöcher: Prüfung unvollständig"
+    else
+        ERR_TEXT="Schwarzbilder &amp; Tonlöcher: Auffälligkeiten (Abschnitte 3/4)"
+    fi
+
+    SUMMARY=""
+    add_summary "$FILE_OK" "$FILE_TEXT"
+    add_summary "$CV_OK" "$CV_TEXT"
+    add_summary "$TC_OK" "$TC_TEXT"
+    add_summary "$AUDIO_OK" "$AUDIO_TEXT"
+    add_summary "$ERR_OK" "$ERR_TEXT"
+    if [[ "$QC_VARIANT" == "deep" ]]; then
+        if [[ "$GAMUT_OK" -eq 1 ]]; then
+            GAMUT_TEXT="Gamut / Legal Range (keine Überschreitung &gt; 1%)"
+        elif [[ "$EXIT_CODE" -eq 0 ]]; then
+            GAMUT_TEXT="Gamut / Legal Range: Illegale YCbCr/BT.709-RGB-Pegel &gt; 1% (siehe Abschnitt 5)"
+        else
+            GAMUT_TEXT="Gamut / Legal Range: Prüfung unvollständig"
+        fi
+        add_summary "$GAMUT_OK" "$GAMUT_TEXT"
+    fi
 
     {
-        echo "ARD/ZDF DEEP-QC REPORT (HD/SDR, YCbCr & BT.709-RGB): $FN ($(date '+%d.%m.%Y %H:%M:%S'))\n=================================================================="
-        if [[ -z "$W" ]]; then echo "STATUS: [OK] ALLE GEPRÜFTEN VORGABEN EINGEHALTEN"; else echo "STATUS: [ACHTUNG] ABWEICHUNGEN:"; printf "%b" "$W"; fi
-        echo "=================================================================="
-        echo "\n=== 1. VIDEO & TIMECODE (Start-TC: ${STC:-Fehlt}) ===\n$VINFO"
-        echo "\n=== 2. AUDIO ($ACNT Tracks, Korrelation: ${PHASE:-n/a}) & EBU R128 ===\n$EBU"
-        echo "\n=== 3. SCHWARZBILDER (>= 0.5s) ==="; printf "%b" "${BLK:-Keine gefunden.\n}"
-        echo "\n=== 4. TONLÖCHER (>= 2.0s unter -60 dBFS) ==="; printf "%b" "${SIL:-Keine gefunden.\n}"
-        echo "\n=== 5. GAMUT / LEGAL RANGE CHECK (YCbCr & BT.709-RGB, Jeder 5. Frame, > 1% Fläche) ==="; printf "%b" "${GAMUT:-Keine Gamut-Überschreitungen gefunden.\n}"
-        echo "\n=== 6. MXF-CONTAINER (${CTOOL:u}) ===\n$CINFO"
-    } > "$REP"
+        echo "################################################################################"
+        echo
+        echo "$HEADER"
+        echo
+        echo "################################################################################"
+        echo
+        echo "Datei:   $FN"
+        echo
+        if [[ "$QC_VARIANT" == "deep" ]]; then
+            echo "Prüfung: ARD / ZDF / ORF / ARTE Deep-QC (HD/SDR, inkl. YCbCr &amp; BT.709-RGB)"
+        else
+            echo "Prüfung: ARD / ZDF / ORF / ARTE Fast-QC (HD/SDR)"
+        fi
+        echo
+        echo "Datum:   $(date '+%d.%m.%Y %H:%M:%S')"
+        echo
+        echo
+        echo "ZUSAMMENFASSUNG DER PRÜFPUNKTE:"
+        echo
+        printf '%b' "$SUMMARY"
+        echo "--------------------------------------------------------------------------------"
+        echo
+        echo "DETAILS ZU DEN ABWEICHUNGEN:"
+        echo
+        if [[ -z "$W" ]]; then
+            echo "  -&gt; Keine."
+        else
+            printf '%b' "$W"
+        fi
+        if [[ -n "$NOTES" ]]; then
+            echo
+            echo "HINWEISE:"
+            printf '%b' "$NOTES"
+        fi
+        echo
+        echo "################################################################################"
+        echo
+        echo
+        echo "=== 1. VIDEO &amp; TIMECODE (Start-TC: $STC_DISPLAY) ==="
+        echo
+        echo "$VINFO"
+        echo
+        echo "=== 2. AUDIO (Spuren 1+2 = Sendeton; $ACNT Tracks, $SR Hz) &amp; EBU R128 ==="
+        echo
+        echo "Integrated Loudness: $ITEXT LUFS"
+        echo "Maximum True Peak: $PEAKTEXT dBTP"
+        echo "Loudness Range: $LRATEXT LU"
+        echo "Max Short-Term: $MAXSTTEXT LUFS"
+        echo "Korrelation (Spur 1/2): $PHASETEXT"
+        echo
+        echo "Audio-Streams (ffprobe):"
+        if [[ -z "$AINFO" ]]; then
+            echo "Keine Audio-Streams."
+        else
+            echo "$AINFO"
+        fi
+        echo
+        echo "Summary:$EBU"
+        echo
+        echo "=== 3. SCHWARZBILDER (&gt;= 0.5s) ==="
+        echo
+        if [[ -z "$BLK" ]]; then
+            echo "Keine gefunden."
+        else
+            printf '%b' "$BLK"
+        fi
+        echo
+        echo "=== 4. TONLÖCHER (&gt;= 2.0s unter -60 dBFS) ==="
+        echo
+        if [[ -z "$SIL" ]]; then
+            echo "Keine gefunden."
+        else
+            printf '%b' "$SIL"
+        fi
+        echo
+        if [[ "$QC_VARIANT" == "deep" ]]; then
+            echo "=== 5. GAMUT / LEGAL RANGE CHECK (YCbCr &amp; BT.709-RGB, Jeder 5. Frame, &gt; 1% Fläche) ==="
+            echo
+            if [[ "$EXIT_CODE" -ne 0 ]]; then
+                echo "Analyse unvollständig (FFmpeg-Fehler)."
+            elif [[ -z "$GAMUT" ]]; then
+                echo "Keine Gamut-Überschreitungen gefunden."
+            else
+                printf '%b' "$GAMUT"
+            fi
+            echo
+            echo "=== 6. MXF-CONTAINER (${CTOOL:u}) ==="
+        else
+            echo "=== 5. MXF-CONTAINER (${CTOOL:u}) ==="
+        fi
+        echo
+        echo "$CINFO"
+        if [[ "$EXIT_CODE" -ne 0 ]]; then
+            echo
+            if [[ "$QC_VARIANT" == "deep" ]]; then
+                echo "=== 7. FFMPEG-FEHLERLOG (letzte 50 Zeilen) ==="
+            else
+                echo "=== 6. FFMPEG-FEHLERLOG (letzte 50 Zeilen) ==="
+            fi
+            echo
+            printf '%s\n' "$LOG" | tail -n 50
+        fi
+    } &gt; "$REP"
     open -a TextEdit "$REP"
 done
-osascript -e 'display notification "Deep-QC (YCbCr & BT.709-RGB) abgeschlossen." with title "MXF Qualitätssicherung"'
+
+if [[ "$QC_VARIANT" == "deep" ]]; then
+    osascript -e 'display notification "Deep-QC (YCbCr &amp; BT.709-RGB) abgeschlossen." with title "MXF Qualitätssicherung"'
+else
+    osascript -e 'display notification "Fast-QC abgeschlossen." with title "MXF Qualitätssicherung"'
+fi
 </string>
 					<key>CheckedForUserDefaultShell</key>
 					<true/>
