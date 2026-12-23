@@ -20,9 +20,9 @@ Die Scripte dienen als schnelle Prüfung ob die Vorgaben zur Anlieferung von Sen
 | Dateien | Einsatzbereich |
 | :--- | :--- |
 | **`ARD_ZDF_Fast_QC.ps1`** + **`ARD_ZDF_Fast_QC.bat`** | Schneller Standard-Check (Dateiname, Start-Timecode `10:00:00:00`, HD-Auflösung, 8–16 diskrete Mono-Spuren, EBU R128, Phasenkorrelation, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
-| **`ARD_ZDF_Deep_QC.ps1`** + **`ARD_ZDF_Deep_QC.bat`** | Erweiterter Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame (Alarm ab > 1 % illegaler Pixel). |
+| **`ARD_ZDF_Deep_QC.ps1`** + **`ARD_ZDF_Deep_QC.bat`** | Erweiterter Check inklusive stichprobenartiger YCbCr- & BT.709-RGB-Analyse auf jedem 5. Frame (Alarm ab > 1 % illegaler Pixel). |
 
-> **Hinweis zum 5-Frame-Intervall (Performance-Kompromiss):** Die pixelweise Farbraum- und Pegelanalyse (`signalstats`) ist sehr rechenintensiv und würde bei einer Vollprüfung jedes einzelnen Einzelbildes (25 fps) die Verarbeitungszeit erheblich verlängern. Die stichprobenartige Prüfung **jedes 5. Frames** (alle `0,2 Sekunden`) hält die Laufzeit des Deep-QC hoch und erkennt anhaltende Pegelüberschreitungen zuverlässig (lediglich extrem kurze Blitz-Artefakte von 1–4 Frames Dauer könnten dabei durch das Raster fallen).
+> **Hinweis zum 5-Frame-Intervall (Performance-Kompromiss):** Die pixelweise YCbCr- und BT.709-RGB-Analyse ist sehr rechenintensiv und würde bei einer Vollprüfung jedes einzelnen Einzelbildes (25 fps) die Verarbeitungszeit erheblich verlängern. Die stichprobenartige Prüfung **jedes 5. Frames** (alle `0,2 Sekunden`) stellt einen praxisnahen Kompromiss dar: Sie hält die Laufzeit des Deep-QC hoch, erkennt aber zuverlässig anhaltende Gamut- oder Pegelüberschreitungen in einer Szene (lediglich extrem kurze Blitz-Artefakte von 1–4 Frames Dauer könnten dabei durch das Raster fallen).
 
 Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) erstellt und automatisch im **Editor (Notepad)** geöffnet.
 

@@ -91,11 +91,11 @@ for f in "$@"; do
     if [[ "$FCH" != "1" ]]; then W+="  [!] AUDIO-LAYOUT: Nicht diskret mono (CHCOUNT=1 Pflicht)\n"
     elif [[ "$ACNT" -lt 8 || "$ACNT" -gt 16 || $((ACNT%2)) -ne 0 ]]; then W+="  [!] AUDIO-SPUREN: Nur $ACNT Spuren (Pflicht: mindestens 8, max. 16 geradzahlig)\n"; fi
 
-    VFILT="[0:v:0]split=2[v1][v2];[v1]blackdetect=d=0.5:pix_th=0.10[v];[v2]select='not(mod(n\,5))',signalstats=stat=brng,metadata=mode=print[vg]"
+    VFILT="[0:v:0]split=2[v1][v2];[v1]blackdetect=d=0.5:pix_th=0.10[v];[v2]select='not(mod(n\,5))',split=2[vy][vr];[vy]signalstats=stat=brng,metadata=mode=print:key=lavfi.signalstats.BRNG:prefix=YCBCR_[vgy];[vr]scale=in_color_matrix=bt709:out_range=tv,format=gbrp,signalstats=stat=brng,metadata=mode=print:key=lavfi.signalstats.BRNG:prefix=RGB_[vgr]"
     if [[ "$ACNT" -ge 2 && "$FCH" == "1" ]]; then
-        LOG=$(ffmpeg -nostats -i "$f" -filter_complex "$VFILT;[0:a:0][0:a:1]amerge=inputs=2,asplit=3[a1][a2][a3];[a1]ebur128=peak=true[ao1];[a2]silencedetect=n=-60dB:d=2.0[ao2];[a3]aphasemeter=video=0[ao3]" -map "[v]" -map "[vg]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2>&1)
+        LOG=$(ffmpeg -nostats -i "$f" -filter_complex "$VFILT;[0:a:0][0:a:1]amerge=inputs=2,asplit=3[a1][a2][a3];[a1]ebur128=peak=true[ao1];[a2]silencedetect=n=-60dB:d=2.0[ao2];[a3]aphasemeter=video=0[ao3]" -map "[v]" -map "[vgy]" -map "[vgr]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2>&1)
     else
-        LOG=$(ffmpeg -nostats -i "$f" -filter_complex "$VFILT" -map "[v]" -map "[vg]" -f null - 2>&1)
+        LOG=$(ffmpeg -nostats -i "$f" -filter_complex "$VFILT" -map "[v]" -map "[vgy]" -map "[vgr]" -f null - 2>&1)
     fi
 
     EBU=$(echo "$LOG" | awk '/Summary:/,0')
@@ -113,9 +113,13 @@ for f in "$@"; do
         function s2tc(s,o,f){f=int(s*25+0.5)+o;return sprintf("%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25)}
         BEGIN{split(tc,t,":");off=(t[1]*3600+t[2]*60+t[3])*25+t[4]}
         /pts_time:/{for(i=1;i<=NF;i++)if($i~/^pts_time:/){split($i,a,":");pt=a[2]}}
-        /lavfi.signalstats.BRNG=/{split($0,b,"=");if(b[2]+0>0.01 && cnt<30){printf"  TC: %s | Illegale Pixel: %.1f%%\n",s2tc(pt,off),b[2]*100;cnt++}}
+        /YCBCR_lavfi\.signalstats\.BRNG=/{split($0,b,"=");if(b[2]+0>0.01 && yc<20){printf"  [YCbCr] TC: %s | Illegale Pixel: %.1f%%\n",s2tc(pt,off),b[2]*100;yc++}}
+        /RGB_lavfi\.signalstats\.BRNG=/{split($0,b,"=");if(b[2]+0>0.01 && rc<20){printf"  [RGB]   TC: %s | Out-of-Gamut Pixel: %.1f%%\n",s2tc(pt,off),b[2]*100;rc++}}
     ')
-    [[ -n "$GAMUT" ]] && W+="  [!] GAMUT / PEGEL: Illegale Video-Pegel > 1% gefunden (Abschnitt 5)\n"
+    if [[ -n "$GAMUT" ]]; then
+        W+="  [!] GAMUT / PEGEL: Illegale YCbCr- oder BT.709-RGB-Pegel > 1% gefunden (Abschnitt 5)\n"
+        GAMUT+="\n  [i] EMPFEHLUNG ZUR BEHEBUNG (LEGALIZER / LIMITER):\n      Prüfen Sie, ob im Schnittprogramm ein Broadcast-Limiter aktiv und korrekt auf\n      ITU-R BT.709 / EBU R103 eingestellt ist (keine Clipping-Werte > 100% / < 0%):\n      - Avid Media Composer: \"Safe Color Limiter\" (Composite/Luminance: 16–235 / 0–100%, RGB Gamut: 16–235 / -5% bis +105%)\n      - Adobe Premiere Pro:  \"Video Limiter\" (Clip Level: 100 IRE, Gamut Warning / Compression: Rec.709 / EBU R103)\n      - DaVinci Resolve:     \"Color Space Transform\" / \"Gamut Limiter\" (Rec.709, Output Range: Video 16–235 / 64–940 in 10-Bit)\n"
+    fi
 
     BLK=""; while IFS= read -r l; do
         s=$(echo "$l" | sed -n 's/.*black_start:\([0-9.]*\).*/\1/p'); e=$(echo "$l" | sed -n 's/.*black_end:\([0-9.]*\).*/\1/p'); d=$(echo "$l" | sed -n 's/.*black_duration:\([0-9.]*\).*/\1/p')
@@ -136,19 +140,19 @@ for f in "$@"; do
     ! echo "$CINFO" | grep -Eqi "OP-?1a" && W+="  [!] CONTAINER: Nicht MXF OP1a\n"
 
     {
-        echo "ARD/ZDF DEEP-QC REPORT (HD/SDR, INKL. GAMUT): $FN ($(date '+%d.%m.%Y %H:%M:%S'))\n=================================================================="
+        echo "ARD/ZDF DEEP-QC REPORT (HD/SDR, YCbCr & BT.709-RGB): $FN ($(date '+%d.%m.%Y %H:%M:%S'))\n=================================================================="
         if [[ -z "$W" ]]; then echo "STATUS: [OK] ALLE GEPRÜFTEN VORGABEN EINGEHALTEN"; else echo "STATUS: [ACHTUNG] ABWEICHUNGEN:"; printf "%b" "$W"; fi
         echo "=================================================================="
         echo "\n=== 1. VIDEO & TIMECODE (Start-TC: ${STC:-Fehlt}) ===\n$VINFO"
         echo "\n=== 2. AUDIO ($ACNT Tracks, Korrelation: ${PHASE:-n/a}) & EBU R128 ===\n$EBU"
         echo "\n=== 3. SCHWARZBILDER (>= 0.5s) ==="; printf "%b" "${BLK:-Keine gefunden.\n}"
         echo "\n=== 4. TONLÖCHER (>= 2.0s unter -60 dBFS) ==="; printf "%b" "${SIL:-Keine gefunden.\n}"
-        echo "\n=== 5. GAMUT / LEGAL RANGE CHECK (Jeder 5. Frame, > 1% Fläche) ==="; printf "%b" "${GAMUT:-Keine Gamut-Überschreitungen gefunden.\n}"
+        echo "\n=== 5. GAMUT / LEGAL RANGE CHECK (YCbCr & BT.709-RGB, Jeder 5. Frame, > 1% Fläche) ==="; printf "%b" "${GAMUT:-Keine Gamut-Überschreitungen gefunden.\n}"
         echo "\n=== 6. MXF-CONTAINER (${CTOOL:u}) ===\n$CINFO"
     } > "$REP"
     open -a TextEdit "$REP"
 done
-osascript -e 'display notification "Deep-QC inkl. Gamut abgeschlossen." with title "MXF Qualitätssicherung"'
+osascript -e 'display notification "Deep-QC (YCbCr & BT.709-RGB) abgeschlossen." with title "MXF Qualitätssicherung"'
 </string>
 					<key>CheckedForUserDefaultShell</key>
 					<true/>

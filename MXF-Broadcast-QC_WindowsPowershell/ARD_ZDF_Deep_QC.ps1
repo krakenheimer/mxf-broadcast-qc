@@ -12,7 +12,7 @@ foreach ($f in $Files) {
     if (-not (Test-Path $f) -or ([IO.Path]::GetExtension($f).ToLower() -ne ".mxf")) { continue }
     $Rep = [IO.Path]::ChangeExtension($f, $null) + "_Deep_QC.txt"; $FN = [IO.Path]::GetFileName($f); $Base = [IO.Path]::GetFileNameWithoutExtension($f)
     $W = New-Object System.Collections.Generic.List[string]
-    Write-Host "Deep-QC (HD/SDR, inkl. Gamut): $FN ..." -ForegroundColor Yellow
+    Write-Host "Deep-QC (HD/SDR, YCbCr & BT.709-RGB): $FN ..." -ForegroundColor Yellow
 
     if ($Base -cmatch "[^a-zA-Z0-9_-]") { $W.Add("  [!] DATEINAME: Enthält Leerzeichen, Umlaute oder Sonderzeichen (ZDF-Pflicht: nur a-z, A-Z, 0-9, -, _)") }
 
@@ -33,11 +33,11 @@ foreach ($f in $Files) {
     if ($FCh -ne 1) { $W.Add("  [!] AUDIO-LAYOUT: Nicht diskret mono (CHCOUNT=1 Pflicht)") }
     elseif ($ACnt -lt 8 -or $ACnt -gt 16 -or ($ACnt % 2) -ne 0) { $W.Add("  [!] AUDIO-SPUREN: Nur $ACnt Spuren (Pflicht: mindestens 8, max. 16 geradzahlig)") }
 
-    $VFilt = "[0:v:0]split=2[v1][v2];[v1]blackdetect=d=0.5:pix_th=0.10[v];[v2]select='not(mod(n\,5))',signalstats=stat=brng,metadata=mode=print[vg]"
+    $VFilt = "[0:v:0]split=2[v1][v2];[v1]blackdetect=d=0.5:pix_th=0.10[v];[v2]select='not(mod(n\,5))',split=2[vy][vr];[vy]signalstats=stat=brng,metadata=mode=print:key=lavfi.signalstats.BRNG:prefix=YCBCR_[vgy];[vr]scale=in_color_matrix=bt709:out_range=tv,format=gbrp,signalstats=stat=brng,metadata=mode=print:key=lavfi.signalstats.BRNG:prefix=RGB_[vgr]"
     if ($ACnt -ge 2 -and $FCh -eq 1) {
-        $Log = (& ffmpeg -nostats -i "$f" -filter_complex "$VFilt;[0:a:0][0:a:1]amerge=inputs=2,asplit=3[a1][a2][a3];[a1]ebur128=peak=true[ao1];[a2]silencedetect=n=-60dB:d=2.0[ao2];[a3]aphasemeter=video=0[ao3]" -map "[v]" -map "[vg]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2>&1) -join "`n"
+        $Log = (& ffmpeg -nostats -i "$f" -filter_complex "$VFilt;[0:a:0][0:a:1]amerge=inputs=2,asplit=3[a1][a2][a3];[a1]ebur128=peak=true[ao1];[a2]silencedetect=n=-60dB:d=2.0[ao2];[a3]aphasemeter=video=0[ao3]" -map "[v]" -map "[vgy]" -map "[vgr]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2>&1) -join "`n"
     } else {
-        $Log = (& ffmpeg -nostats -i "$f" -filter_complex "$VFilt" -map "[v]" -map "[vg]" -f null - 2>&1) -join "`n"
+        $Log = (& ffmpeg -nostats -i "$f" -filter_complex "$VFilt" -map "[v]" -map "[vgy]" -map "[vgr]" -f null - 2>&1) -join "`n"
     }
 
     $Ebu = ($Log -split "Summary:")[1]
@@ -54,14 +54,26 @@ foreach ($f in $Files) {
     $AvgPh = if ($PhVals.Count -gt 0) { [math]::Round(($PhVals | Measure-Object -Average).Average, 2) } else { $null }
     if ($null -ne $AvgPh -and $AvgPh -lt 0) { $W.Add("  [!] PHASENFEHLER: Korrelation $AvgPh (< 0)") }
 
-    $Gamut = @(); $pts = 0.0
+    $Gamut = @(); $pts = 0.0; $yc = 0; $rc = 0
     foreach ($l in ($Log -split "`n")) {
         if ($l -match "pts_time:([0-9.]+)") { $pts = [double]$Matches[1] }
-        elseif ($l -match "lavfi\.signalstats\.BRNG=([0-9.]+)" -and [double]$Matches[1] -gt 0.01 -and $Gamut.Count -lt 30) {
-            $Gamut += "  TC: $(To-TC $pts $STC) | Illegale Pixel: $([math]::Round([double]$Matches[1]*100, 1))%"
+        elseif ($l -match "YCBCR_lavfi\.signalstats\.BRNG=([0-9.]+)" -and [double]$Matches[1] -gt 0.01 -and $yc -lt 20) {
+            $Gamut += "  [YCbCr] TC: $(To-TC $pts $STC) | Illegale Pixel: $([math]::Round([double]$Matches[1]*100, 1))%"; $yc++
+        }
+        elseif ($l -match "RGB_lavfi\.signalstats\.BRNG=([0-9.]+)" -and [double]$Matches[1] -gt 0.01 -and $rc -lt 20) {
+            $Gamut += "  [RGB]   TC: $(To-TC $pts $STC) | Out-of-Gamut Pixel: $([math]::Round([double]$Matches[1]*100, 1))%"; $rc++
         }
     }
-    if ($Gamut.Count -gt 0) { $W.Add("  [!] GAMUT / PEGEL: Illegale Video-Pegel > 1% gefunden (Abschnitt 5)") }
+    if ($Gamut.Count -gt 0) {
+        $W.Add("  [!] GAMUT / PEGEL: Illegale YCbCr- oder BT.709-RGB-Pegel > 1% gefunden (Abschnitt 5)")
+        $Gamut += ""
+        $Gamut += "  [i] EMPFEHLUNG ZUR BEHEBUNG (LEGALIZER / LIMITER):"
+        $Gamut += "      Prüfen Sie, ob im Schnittprogramm ein Broadcast-Limiter aktiv und korrekt auf"
+        $Gamut += "      ITU-R BT.709 / EBU R103 eingestellt ist (keine Clipping-Werte > 100% / < 0%):"
+        $Gamut += "      - Avid Media Composer: `"Safe Color Limiter`" (Composite/Luminance: 16–235 / 0–100%, RGB Gamut: 16–235 / -5% bis +105%)"
+        $Gamut += "      - Adobe Premiere Pro:  `"Video Limiter`" (Clip Level: 100 IRE, Gamut Warning / Compression: Rec.709 / EBU R103)"
+        $Gamut += "      - DaVinci Resolve:     `"Color Space Transform`" / `"Gamut Limiter`" (Rec.709, Output Range: Video 16–235 / 64–940 in 10-Bit)"
+    }
 
     $Blk = @(); foreach ($m in [regex]::Matches($Log, "black_start:([0-9.]+)\s+black_end:([0-9.]+)\s+black_duration:([0-9.]+)")) {
         $Blk += "  TC In: $(To-TC $m.Groups[1].Value $STC) | TC Out: $(To-TC $m.Groups[2].Value $STC) | Dauer: $($m.Groups[3].Value)s"
@@ -81,14 +93,14 @@ foreach ($f in $Files) {
     if ($CInfo -notmatch "OP-?1a") { $W.Add("  [!] CONTAINER: Nicht MXF OP1a") }
 
     @(
-        "ARD/ZDF DEEP-QC REPORT (HD/SDR, INKL. GAMUT): $FN ($(Get-Date -Format 'dd.MM.yyyy HH:mm:ss'))`n=================================================================="
+        "ARD/ZDF DEEP-QC REPORT (HD/SDR, YCbCr & BT.709-RGB): $FN ($(Get-Date -Format 'dd.MM.yyyy HH:mm:ss'))`n=================================================================="
         if ($W.Count -eq 0) { "STATUS: [OK] ALLE GEPRÜFTEN VORGABEN EINGEHALTEN" } else { "STATUS: [ACHTUNG] ABWEICHUNGEN:"; $W }
         "=================================================================="
         "`n=== 1. VIDEO & TIMECODE (Start-TC: $(if($STC){$STC}else{'Fehlt'})) ===`n$VInfo"
         "`n=== 2. AUDIO ($ACnt Tracks, Korrelation: $AvgPh) & EBU R128 ===`nSummary:$Ebu"
         "`n=== 3. SCHWARZBILDER (>= 0.5s) ==="; if ($Blk.Count -eq 0) { "Keine gefunden." } else { $Blk }
         "`n=== 4. TONLÖCHER (>= 2.0s unter -60 dBFS) ==="; if ($Sil.Count -eq 0) { "Keine gefunden." } else { $Sil }
-        "`n=== 5. GAMUT / LEGAL RANGE CHECK (Jeder 5. Frame, > 1% Fläche) ==="; if ($Gamut.Count -eq 0) { "Keine Gamut-Überschreitungen gefunden." } else { $Gamut }
+        "`n=== 5. GAMUT / LEGAL RANGE CHECK (YCbCr & BT.709-RGB, Jeder 5. Frame, > 1% Fläche) ==="; if ($Gamut.Count -eq 0) { "Keine Gamut-Überschreitungen gefunden." } else { $Gamut }
         "`n=== 6. MXF-CONTAINER ($($CTool.ToUpper())) ===`n$CInfo"
     ) | Out-File -FilePath $Rep -Encoding UTF8
     Start-Process notepad.exe "`"$Rep`""
