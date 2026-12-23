@@ -83,7 +83,7 @@ else
 fi
 
 if [[ "$QC_VARIANT" == "deep" ]]; then
-    REQUIRED_FILTERS="blackdetect signalstats metadata zscale geq ebur128 silencedetect aphasemeter ametadata"
+    REQUIRED_FILTERS="blackdetect signalstats metadata lutyuv zscale geq ebur128 silencedetect aphasemeter ametadata"
 else
     REQUIRED_FILTERS="blackdetect ebur128 silencedetect aphasemeter ametadata"
 fi
@@ -117,12 +117,46 @@ add_summary() {
     fi
 }
 
-if [[ "$QC_VARIANT" == "deep" ]]; then
-    RGB_EXPR='if(lt(r(X,Y),0)+gt(r(X,Y),1)+lt(g(X,Y),0)+gt(g(X,Y),1)+lt(b(X,Y),0)+gt(b(X,Y),1),0.92549,0.0625)'
-    VFILT="[0:v:0]split=2[v1][v2];[v1]blackdetect=d=0.5:pix_th=0.10[v];[v2]select='not(mod(n,5))',split=2[vy][vr];[vy]signalstats=stat=brng,metadata@YCBCR=mode=print:key=lavfi.signalstats.BRNG[vgy];[vr]zscale=matrixin=709:rangein=limited:matrix=709:range=full,format=gbrpf32le,geq=r='$RGB_EXPR':g='$RGB_EXPR':b='$RGB_EXPR',format=gray8,signalstats=stat=brng,metadata@RGB=mode=print:key=lavfi.signalstats.BRNG[vgr]"
-else
-    VFILT="[0:v:0]blackdetect=d=0.5:pix_th=0.10[v]"
-fi
+add_gamut_summary() {
+    if [[ "$1" == "OK" ]]; then
+        SUMMARY+="  [ OK ] $2\n\n"
+    elif [[ "$1" == "WARN" ]]; then
+        SUMMARY+="  [WARN] $2\n\n"
+    else
+        SUMMARY+="  [FAIL] $2\n\n"
+    fi
+}
+
+join_lines() {
+    if [[ -n "$1" &amp;&amp; -n "$2" ]]; then
+        JOINED="$1"$'\n'"$2"
+    else
+        JOINED="$1$2"
+    fi
+}
+
+get_vfilt() {
+    local bitdepth="$1"
+    local scale prefMin prefMax totalMin totalMax maskLegal maskIllegal
+    local yPref yTotal rgbPrefLow rgbPrefHigh rgbTotalLow rgbTotalHigh rgbPrefExpr rgbTotalExpr
+    scale=$(awk -v b="$bitdepth" 'BEGIN{print 2^(b-8)}')
+    prefMin=$(awk -v s="$scale" 'BEGIN{print 5*s}')
+    prefMax=$(awk -v s="$scale" 'BEGIN{print 246*s}')
+    totalMin=$(awk -v s="$scale" 'BEGIN{print s}')
+    totalMax=$(awk -v s="$scale" 'BEGIN{print 255*s-1}')
+    maskLegal=$(awk -v s="$scale" 'BEGIN{print 16*s}')
+    maskIllegal=$(awk -v s="$scale" 'BEGIN{print 255*s-1}')
+    yPref="if(lt(val,$prefMin)+gt(val,$prefMax),$maskIllegal,$maskLegal)"
+    yTotal="if(lt(val,$totalMin)+gt(val,$totalMax),$maskIllegal,$maskLegal)"
+    rgbPrefLow=$(awk -v p="$prefMin" -v s="$scale" 'BEGIN{printf"%.12f",(p-16*s)/(219*s)}')
+    rgbPrefHigh=$(awk -v p="$prefMax" -v s="$scale" 'BEGIN{printf"%.12f",(p-16*s)/(219*s)}')
+    rgbTotalLow=$(awk -v p="$totalMin" -v s="$scale" 'BEGIN{printf"%.12f",(p-16*s)/(219*s)}')
+    rgbTotalHigh=$(awk -v p="$totalMax" -v s="$scale" 'BEGIN{printf"%.12f",(p-16*s)/(219*s)}')
+    rgbPrefExpr="if(lt(r(X,Y),$rgbPrefLow)+gt(r(X,Y),$rgbPrefHigh)+lt(g(X,Y),$rgbPrefLow)+gt(g(X,Y),$rgbPrefHigh)+lt(b(X,Y),$rgbPrefLow)+gt(b(X,Y),$rgbPrefHigh),0.996078,0.0625)"
+    rgbTotalExpr="if(lt(r(X,Y),$rgbTotalLow)+gt(r(X,Y),$rgbTotalHigh)+lt(g(X,Y),$rgbTotalLow)+gt(g(X,Y),$rgbTotalHigh)+lt(b(X,Y),$rgbTotalLow)+gt(b(X,Y),$rgbTotalHigh),0.996078,0.0625)"
+    VFILT="[0:v:0]split=2[v1][v2];[v1]blackdetect=d=0.5:pix_th=0.10[v];[v2]select='not(mod(n,5))',split=2[vy][vr];[vy]split=2[vyP][vyT];[vyP]lutyuv=y='$yPref':u='$yPref':v='$yPref',signalstats=stat=brng,metadata@YCBCR_PREF=mode=print:key=lavfi.signalstats.BRNG[vgyP];[vyT]lutyuv=y='$yTotal':u='$yTotal':v='$yTotal',signalstats=stat=brng,metadata@YCBCR_TOTAL=mode=print:key=lavfi.signalstats.BRNG[vgyT];[vr]zscale=matrixin=709:rangein=limited:matrix=709:range=full,format=gbrpf32le,split=2[vrP][vrT];[vrP]geq=r='$rgbPrefExpr':g='$rgbPrefExpr':b='$rgbPrefExpr',format=gray8,signalstats=stat=brng,metadata@RGB_PREF=mode=print:key=lavfi.signalstats.BRNG[vgrP];[vrT]geq=r='$rgbTotalExpr':g='$rgbTotalExpr':b='$rgbTotalExpr',format=gray8,signalstats=stat=brng,metadata@RGB_TOTAL=mode=print:key=lavfi.signalstats.BRNG[vgrT]"
+}
+
 AFILT="[0:a:0][0:a:1]amerge=inputs=2,asplit=3[a1][a2][a3];[a1]ebur128=peak=true[ao1];[a2]silencedetect=n=-60dB:d=2.0[ao2];[a3]aphasemeter=video=0,ametadata@PHASE=mode=print:key=lavfi.aphasemeter.phase[ao3]"
 
 for f in "$@"; do
@@ -144,7 +178,6 @@ for f in "$@"; do
     TC_OK=1
     AUDIO_OK=1
     ERR_OK=1
-    GAMUT_OK=1
 
     if [[ "$BASE" =~ [^a-zA-Z0-9_-] ]]; then
         FILE_OK=0
@@ -169,6 +202,11 @@ for f in "$@"; do
     [[ -z "$FPS" ]] &amp;&amp; FPS="Unbekannt"
     [[ -z "$FLD" ]] &amp;&amp; FLD="Unbekannt"
     [[ -z "$DUR" ]] &amp;&amp; DUR="999"
+
+    PIXFMT=$(printf '%s\n' "$VINFO" | sed -n 's/^pix_fmt=//p' | head -n1)
+    BITDEPTH=$(printf '%s\n' "$PIXFMT" | sed -n 's/.*\([0-9][0-9]*\)\(le\|be\).*/\1/p' | head -n1)
+    [[ -z "$BITDEPTH" ]] &amp;&amp; BITDEPTH=8
+    get_vfilt "$BITDEPTH"
 
     if [[ "$FPS" == "25/1" ]]; then
         FPS_LABEL="25 fps"
@@ -242,9 +280,9 @@ for f in "$@"; do
 
     if [[ "$QC_VARIANT" == "deep" ]]; then
         if [[ "$AUDIO_ANALYSIS" -eq 1 ]]; then
-            LOG=$(ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFILT;$AFILT" -map "[v]" -map "[vgy]" -map "[vgr]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2&gt;&amp;1)
+            LOG=$(ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFILT;$AFILT" -map "[v]" -map "[vgyP]" -map "[vgyT]" -map "[vgrP]" -map "[vgrT]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2&gt;&amp;1)
         else
-            LOG=$(ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFILT" -map "[v]" -map "[vgy]" -map "[vgr]" -f null - 2&gt;&amp;1)
+            LOG=$(ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFILT" -map "[v]" -map "[vgyP]" -map "[vgyT]" -map "[vgrP]" -map "[vgrT]" -f null - 2&gt;&amp;1)
         fi
     else
         if [[ "$AUDIO_ANALYSIS" -eq 1 ]]; then
@@ -366,31 +404,49 @@ for f in "$@"; do
         add_warning "TONLÖCHER gefunden (Abschnitt 4)"
     fi
 
-    GAMUT=""
-    if [[ "$QC_VARIANT" == "deep" ]]; then
-        GAMUT_Y=$(printf '%s\n' "$LOG" | awk -v tc="${STC:-10:00:00:00}" '
-            function s2tc(s,o,f){f=int(s*25+0.5)+o;return sprintf("%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25)}
-            BEGIN{split(tc,t,":");off=(t[1]*3600+t[2]*60+t[3])*25+t[4]}
-            /metadata@YCBCR/ &amp;&amp; /pts_time:/{for(i=1;i&lt;=NF;i++)if($i~/^pts_time:/){split($i,a,":");pt=a[2]}}
-            /metadata@YCBCR/ &amp;&amp; /lavfi.signalstats.BRNG=/{split($0,b,"=");if(b[2]+0&gt;0.01 &amp;&amp; yc&lt;20){printf"  [YCbCr] TC: %s | Illegale Pixel: %.1f%%\n",s2tc(pt,off),b[2]*100;yc++}}
-        ')
-        GAMUT_R=$(printf '%s\n' "$LOG" | awk -v tc="${STC:-10:00:00:00}" '
-            function s2tc(s,o,f){f=int(s*25+0.5)+o;return sprintf("%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25)}
-            BEGIN{split(tc,t,":");off=(t[1]*3600+t[2]*60+t[3])*25+t[4]}
-            /metadata@RGB/ &amp;&amp; /pts_time:/{for(i=1;i&lt;=NF;i++)if($i~/^pts_time:/){split($i,a,":");pt=a[2]}}
-            /metadata@RGB/ &amp;&amp; /lavfi.signalstats.BRNG=/{split($0,b,"=");if(b[2]+0&gt;0.01 &amp;&amp; rc&lt;20){printf"  [RGB]   TC: %s | Out-of-Gamut Pixel: %.1f%%\n",s2tc(pt,off),b[2]*100;rc++}}
-        ')
-        if [[ -n "$GAMUT_Y" &amp;&amp; -n "$GAMUT_R" ]]; then
-            GAMUT="$GAMUT_Y"$'\n'"$GAMUT_R"
-        else
-            GAMUT="$GAMUT_Y$GAMUT_R"
-        fi
-        if [[ -n "$GAMUT" ]]; then
-            GAMUT_OK=0
-            add_warning "GAMUT / PEGEL: Illegale YCbCr- und/oder BT.709-RGB-Pegel &gt; 1% gefunden (Abschnitt 5)"
-            GAMUT+="\n  [i] EMPFEHLUNG ZUR BEHEBUNG (LEGALIZER / LIMITER):\n      Prüfen Sie, ob im Schnittprogramm ein Broadcast-Limiter aktiv und korrekt auf\n      ITU-R BT.709 / EBU R103 eingestellt ist (keine Clipping-Werte &gt; 100% / &lt; 0%):\n      - Avid Media Composer: \"Safe Color Limiter\" (Composite/Luminance: 16–235 / 0–100%, RGB Gamut: 16–235 / -5% bis +105%)\n      - Adobe Premiere Pro:  \"Video Limiter\" (Clip Level: 100 IRE, Gamut Warning / Compression: Rec.709 / EBU R103)\n      - DaVinci Resolve:     \"Color Space Transform\" / \"Gamut Limiter\" (Rec.709, Output Range: Video 16–235 / 64–940 in 10-Bit)\n"
-        fi
-        [[ "$EXIT_CODE" -ne 0 ]] &amp;&amp; GAMUT_OK=0
+    GAMUT_Y_PREF=$(printf '%s\n' "$LOG" | awk -v tc="${STC:-10:00:00:00}" '
+        function s2tc(s,o,f){f=int(s*25+0.5)+o;return sprintf("%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25)}
+        BEGIN{split(tc,t,":");off=(t[1]*3600+t[2]*60+t[3])*25+t[4]}
+        /metadata@YCBCR_PREF/ &amp;&amp; /pts_time:/{for(i=1;i&lt;=NF;i++)if($i~/^pts_time:/){split($i,a,":");pt=a[2]}}
+        /metadata@YCBCR_PREF/ &amp;&amp; /lavfi.signalstats.BRNG=/{split($0,b,"=");if(b[2]+0&gt;0.01 &amp;&amp; yc&lt;20){printf"  [YCbCr pref] TC: %s | Pixel außerhalb bevorzugter Grenzen: %.1f%%\n",s2tc(pt,off),b[2]*100;yc++}}
+    ')
+    GAMUT_Y_TOTAL=$(printf '%s\n' "$LOG" | awk -v tc="${STC:-10:00:00:00}" '
+        function s2tc(s,o,f){f=int(s*25+0.5)+o;return sprintf("%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25)}
+        BEGIN{split(tc,t,":");off=(t[1]*3600+t[2]*60+t[3])*25+t[4]}
+        /metadata@YCBCR_TOTAL/ &amp;&amp; /pts_time:/{for(i=1;i&lt;=NF;i++)if($i~/^pts_time:/){split($i,a,":");pt=a[2]}}
+        /metadata@YCBCR_TOTAL/ &amp;&amp; /lavfi.signalstats.BRNG=/{split($0,b,"=");if(b[2]+0&gt;0.01 &amp;&amp; yt&lt;20){printf"  [YCbCr total] TC: %s | Pixel außerhalb Gesamtbereich: %.1f%%\n",s2tc(pt,off),b[2]*100;yt++}}
+    ')
+    GAMUT_R_PREF=$(printf '%s\n' "$LOG" | awk -v tc="${STC:-10:00:00:00}" '
+        function s2tc(s,o,f){f=int(s*25+0.5)+o;return sprintf("%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25)}
+        BEGIN{split(tc,t,":");off=(t[1]*3600+t[2]*60+t[3])*25+t[4]}
+        /metadata@RGB_PREF/ &amp;&amp; /pts_time:/{for(i=1;i&lt;=NF;i++)if($i~/^pts_time:/){split($i,a,":");pt=a[2]}}
+        /metadata@RGB_PREF/ &amp;&amp; /lavfi.signalstats.BRNG=/{split($0,b,"=");if(b[2]+0&gt;0.01 &amp;&amp; rc&lt;20){printf"  [RGB pref]   TC: %s | Pixel außerhalb bevorzugter Grenzen: %.1f%%\n",s2tc(pt,off),b[2]*100;rc++}}
+    ')
+    GAMUT_R_TOTAL=$(printf '%s\n' "$LOG" | awk -v tc="${STC:-10:00:00:00}" '
+        function s2tc(s,o,f){f=int(s*25+0.5)+o;return sprintf("%02d:%02d:%02d:%02d",int(f/90000)%24,int(f/1500)%60,int(f/25)%60,f%25)}
+        BEGIN{split(tc,t,":");off=(t[1]*3600+t[2]*60+t[3])*25+t[4]}
+        /metadata@RGB_TOTAL/ &amp;&amp; /pts_time:/{for(i=1;i&lt;=NF;i++)if($i~/^pts_time:/){split($i,a,":");pt=a[2]}}
+        /metadata@RGB_TOTAL/ &amp;&amp; /lavfi.signalstats.BRNG=/{split($0,b,"=");if(b[2]+0&gt;0.01 &amp;&amp; rt&lt;20){printf"  [RGB total]  TC: %s | Pixel außerhalb Gesamtbereich: %.1f%%\n",s2tc(pt,off),b[2]*100;rt++}}
+    ')
+    join_lines "$GAMUT_Y_PREF" "$GAMUT_R_PREF"; GAMUT_PREF="$JOINED"
+    join_lines "$GAMUT_Y_TOTAL" "$GAMUT_R_TOTAL"; GAMUT_TOTAL="$JOINED"
+    GAMUT_STATE="OK"
+    if [[ -n "$GAMUT_TOTAL" ]]; then
+        GAMUT_STATE="FAIL"
+    elif [[ -n "$GAMUT_PREF" ]]; then
+        GAMUT_STATE="WARN"
+    fi
+    if [[ "$EXIT_CODE" -ne 0 ]]; then
+        GAMUT_STATE="FAIL"
+    fi
+    if [[ "$GAMUT_STATE" == "FAIL" &amp;&amp; "$EXIT_CODE" -eq 0 ]]; then
+        add_warning "GAMUT / PEGEL: Pixel außerhalb des Gesamt-Videosignalbereichs gefunden (Abschnitt 5)"
+    elif [[ "$GAMUT_STATE" == "WARN" ]]; then
+        NOTES+="  -&gt; GAMUT / PEGEL: Bevorzugte Grenzen überschritten (Abschnitt 5)\n"
+    fi
+    join_lines "$GAMUT_PREF" "$GAMUT_TOTAL"; GAMUT="$JOINED"
+    if [[ -n "$GAMUT" ]]; then
+        GAMUT+="\n  [i] HINWEIS ZU GAMUT / LEGAL RANGE:\n      Nominalbereich und zulässige Toleranz sind zu unterscheiden.\n      Bevorzugte Grenzen sind Hinweise; der Gesamt-Videosignalbereich ist eine harte Grenze.\n      Broadcaster-spezifische Vorgaben haben Vorrang.\n"
     fi
 
     FAIL=0
@@ -399,9 +455,11 @@ for f in "$@"; do
     [[ "$TC_OK" -eq 0 ]] &amp;&amp; FAIL=$((FAIL+1))
     [[ "$AUDIO_OK" -eq 0 ]] &amp;&amp; FAIL=$((FAIL+1))
     [[ "$ERR_OK" -eq 0 ]] &amp;&amp; FAIL=$((FAIL+1))
-    [[ "$QC_VARIANT" == "deep" &amp;&amp; "$GAMUT_OK" -eq 0 ]] &amp;&amp; FAIL=$((FAIL+1))
-    if [[ "$FAIL" -eq 0 ]]; then
+    [[ "$QC_VARIANT" == "deep" &amp;&amp; "$GAMUT_STATE" == "FAIL" ]] &amp;&amp; FAIL=$((FAIL+1))
+    if [[ "$FAIL" -eq 0 &amp;&amp; "$GAMUT_STATE" == "OK" ]]; then
         HEADER="QC-ERGEBNIS:  [ OK ] KEINE ABWEICHUNGEN GEFUNDEN"
+    elif [[ "$FAIL" -eq 0 ]]; then
+        HEADER="QC-ERGEBNIS:  [ i ] KEINE FEHLER, ABER HINWEISE VORHANDEN"
     else
         POINT="Punkte"
         [[ "$FAIL" -eq 1 ]] &amp;&amp; POINT="Punkt"
@@ -443,14 +501,16 @@ for f in "$@"; do
     add_summary "$AUDIO_OK" "$AUDIO_TEXT"
     add_summary "$ERR_OK" "$ERR_TEXT"
     if [[ "$QC_VARIANT" == "deep" ]]; then
-        if [[ "$GAMUT_OK" -eq 1 ]]; then
-            GAMUT_TEXT="Gamut / Legal Range (keine Überschreitung &gt; 1%)"
-        elif [[ "$EXIT_CODE" -eq 0 ]]; then
-            GAMUT_TEXT="Gamut / Legal Range: Illegale YCbCr/BT.709-RGB-Pegel &gt; 1% (siehe Abschnitt 5)"
-        else
+        if [[ "$EXIT_CODE" -ne 0 ]]; then
             GAMUT_TEXT="Gamut / Legal Range: Prüfung unvollständig"
+        elif [[ "$GAMUT_STATE" == "OK" ]]; then
+            GAMUT_TEXT="Gamut / Legal Range (keine Überschreitung)"
+        elif [[ "$GAMUT_STATE" == "WARN" ]]; then
+            GAMUT_TEXT="Gamut / Legal Range: Bevorzugte Grenzen überschritten (siehe Abschnitt 5)"
+        else
+            GAMUT_TEXT="Gamut / Legal Range: Außerhalb des Gesamt-Videosignalbereichs (siehe Abschnitt 5)"
         fi
-        add_summary "$GAMUT_OK" "$GAMUT_TEXT"
+        add_gamut_summary "$GAMUT_STATE" "$GAMUT_TEXT"
     fi
 
     {
@@ -529,21 +589,17 @@ for f in "$@"; do
             printf '%b' "$SIL"
         fi
         echo
-        if [[ "$QC_VARIANT" == "deep" ]]; then
-            echo "=== 5. GAMUT / LEGAL RANGE CHECK (YCbCr &amp; BT.709-RGB, Jeder 5. Frame, &gt; 1% Fläche) ==="
-            echo
-            if [[ "$EXIT_CODE" -ne 0 ]]; then
-                echo "Analyse unvollständig (FFmpeg-Fehler)."
-            elif [[ -z "$GAMUT" ]]; then
-                echo "Keine Gamut-Überschreitungen gefunden."
-            else
-                printf '%b' "$GAMUT"
-            fi
-            echo
-            echo "=== 6. MXF-CONTAINER (${CTOOL:u}) ==="
+        echo "=== 5. GAMUT / LEGAL RANGE CHECK (YCbCr &amp; BT.709-RGB, Jeder 5. Frame, &gt; 1% Fläche) ==="
+        echo
+        if [[ "$EXIT_CODE" -ne 0 ]]; then
+            echo "Analyse unvollständig (FFmpeg-Fehler)."
+        elif [[ "$GAMUT_STATE" == "OK" ]]; then
+            echo "Keine Gamut-Überschreitungen gefunden."
         else
-            echo "=== 5. MXF-CONTAINER (${CTOOL:u}) ==="
+            printf '%b' "$GAMUT"
         fi
+        echo
+        echo "=== 6. MXF-CONTAINER (${CTOOL:u}) ==="
         echo
         echo "$CINFO"
         if [[ "$EXIT_CODE" -ne 0 ]]; then

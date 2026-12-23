@@ -22,7 +22,7 @@ if (-not $CTool) {
     exit 1
 }
 
-$RequiredFilters = @("blackdetect", "signalstats", "metadata", "zscale", "geq", "ebur128", "silencedetect", "aphasemeter", "ametadata")
+$RequiredFilters = @("blackdetect", "signalstats", "metadata", "lutyuv", "zscale", "geq", "ebur128", "silencedetect", "aphasemeter", "ametadata")
 $Filters = (& ffmpeg -hide_banner -filters 2>$null) -join "`n"
 $MissingFilters = @($RequiredFilters | Where-Object { $Filters -notmatch "\b$($_)\b" })
 if ($MissingFilters.Count -gt 0) {
@@ -49,14 +49,41 @@ function Format-Check([bool]$Ok, [string]$Text) {
     return "  [FAIL] $Text"
 }
 
+function Format-Gamut([string]$State, [string]$Text) {
+    if ($State -eq "OK") { return "  [ OK ] $Text" }
+    if ($State -eq "WARN") { return "  [WARN] $Text" }
+    return "  [FAIL] $Text"
+}
+
+function Format-Double([double]$Value) {
+    return $Value.ToString("0.############", [Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Get-VFilt([int]$BitDepth) {
+    $scale = [math]::Pow(2, $BitDepth - 8)
+    $prefMin = 5 * $scale
+    $prefMax = 246 * $scale
+    $totalMin = 1 * $scale
+    $totalMax = 255 * $scale - 1
+    $maskLegal = 16 * $scale
+    $maskIllegal = 255 * $scale - 1
+    $yPref = "if(lt(val,$prefMin)+gt(val,$prefMax),$maskIllegal,$maskLegal)"
+    $yTotal = "if(lt(val,$totalMin)+gt(val,$totalMax),$maskIllegal,$maskLegal)"
+    $rgbPrefLow = ($prefMin - 16 * $scale) / (219 * $scale)
+    $rgbPrefHigh = ($prefMax - 16 * $scale) / (219 * $scale)
+    $rgbTotalLow = ($totalMin - 16 * $scale) / (219 * $scale)
+    $rgbTotalHigh = ($totalMax - 16 * $scale) / (219 * $scale)
+    $rgbPrefExpr = "if(lt(r(X,Y),$(Format-Double $rgbPrefLow))+gt(r(X,Y),$(Format-Double $rgbPrefHigh))+lt(g(X,Y),$(Format-Double $rgbPrefLow))+gt(g(X,Y),$(Format-Double $rgbPrefHigh))+lt(b(X,Y),$(Format-Double $rgbPrefLow))+gt(b(X,Y),$(Format-Double $rgbPrefHigh)),0.996078,0.0625)"
+    $rgbTotalExpr = "if(lt(r(X,Y),$(Format-Double $rgbTotalLow))+gt(r(X,Y),$(Format-Double $rgbTotalHigh))+lt(g(X,Y),$(Format-Double $rgbTotalLow))+gt(g(X,Y),$(Format-Double $rgbTotalHigh))+lt(b(X,Y),$(Format-Double $rgbTotalLow))+gt(b(X,Y),$(Format-Double $rgbTotalHigh)),0.996078,0.0625)"
+    return "[0:v:0]split=2[v1][v2];[v1]blackdetect=d=0.5:pix_th=0.10[v];[v2]select='not(mod(n,5))',split=2[vy][vr];[vy]split=2[vyP][vyT];[vyP]lutyuv=y='$yPref':u='$yPref':v='$yPref',signalstats=stat=brng,metadata@YCBCR_PREF=mode=print:key=lavfi.signalstats.BRNG[vgyP];[vyT]lutyuv=y='$yTotal':u='$yTotal':v='$yTotal',signalstats=stat=brng,metadata@YCBCR_TOTAL=mode=print:key=lavfi.signalstats.BRNG[vgyT];[vr]zscale=matrixin=709:rangein=limited:matrix=709:range=full,format=gbrpf32le,split=2[vrP][vrT];[vrP]geq=r='$rgbPrefExpr':g='$rgbPrefExpr':b='$rgbPrefExpr',format=gray8,signalstats=stat=brng,metadata@RGB_PREF=mode=print:key=lavfi.signalstats.BRNG[vgrP];[vrT]geq=r='$rgbTotalExpr':g='$rgbTotalExpr':b='$rgbTotalExpr',format=gray8,signalstats=stat=brng,metadata@RGB_TOTAL=mode=print:key=lavfi.signalstats.BRNG[vgrT]"
+}
+
 function Join-NativeOutput($Items) {
     @($Items | ForEach-Object {
         if ($_ -is [System.Management.Automation.ErrorRecord] -and [string]::IsNullOrWhiteSpace($_.Exception.Message)) { "" } else { "$_" }
     }) -join "`n"
 }
 
-$RgbExpr = "if(lt(r(X,Y),0)+gt(r(X,Y),1)+lt(g(X,Y),0)+gt(g(X,Y),1)+lt(b(X,Y),0)+gt(b(X,Y),1),0.92549,0.0625)"
-$VFilt = "[0:v:0]split=2[v1][v2];[v1]blackdetect=d=0.5:pix_th=0.10[v];[v2]select='not(mod(n,5))',split=2[vy][vr];[vy]signalstats=stat=brng,metadata@YCBCR=mode=print:key=lavfi.signalstats.BRNG[vgy];[vr]zscale=matrixin=709:rangein=limited:matrix=709:range=full,format=gbrpf32le,geq=r='$RgbExpr':g='$RgbExpr':b='$RgbExpr',format=gray8,signalstats=stat=brng,metadata@RGB=mode=print:key=lavfi.signalstats.BRNG[vgr]"
 $AFilt = "[0:a:0][0:a:1]amerge=inputs=2,asplit=3[a1][a2][a3];[a1]ebur128=peak=true[ao1];[a2]silencedetect=n=-60dB:d=2.0[ao2];[a3]aphasemeter=video=0,ametadata@PHASE=mode=print:key=lavfi.aphasemeter.phase[ao3]"
 
 foreach ($f in $Files) {
@@ -106,6 +133,13 @@ foreach ($f in $Files) {
     if ($m.Success) { $FieldOrder = $m.Groups[1].Value.Trim() }
     $m = [regex]::Match($VInfo, "duration=([0-9.]+)")
     if ($m.Success) { $Dur = [double]::Parse($m.Groups[1].Value, $Invariant) }
+
+    $PixFmt = $null
+    $m = [regex]::Match($VInfo, "pix_fmt=([^\r\n]+)")
+    if ($m.Success) { $PixFmt = $m.Groups[1].Value.Trim() }
+    $BitDepth = 8
+    if ($PixFmt -and $PixFmt -match "([0-9]+)(le|be)") { $BitDepth = [int]$Matches[1] }
+    $VFilter = Get-VFilt $BitDepth
 
     $FrameRateOk = ($FrameRate -eq "25/1")
     $FrameRateLabel = if ($FrameRateOk) { "25 fps" } else { "$FrameRate fps" }
@@ -171,9 +205,9 @@ foreach ($f in $Files) {
 
     $AudioAnalysis = ($ACnt -ge 2 -and $FCh -eq 1)
     if ($AudioAnalysis) {
-        $Log = Join-NativeOutput (@(& ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFilt;$AFilt" -map "[v]" -map "[vgy]" -map "[vgr]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2>&1))
+        $Log = Join-NativeOutput (@(& ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFilter;$AFilt" -map "[v]" -map "[vgyP]" -map "[vgyT]" -map "[vgrP]" -map "[vgrT]" -map "[ao1]" -map "[ao2]" -map "[ao3]" -f null - 2>&1))
     } else {
-        $Log = Join-NativeOutput (@(& ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFilt" -map "[v]" -map "[vgy]" -map "[vgr]" -f null - 2>&1))
+        $Log = Join-NativeOutput (@(& ffmpeg -hide_banner -nostats -i "$f" -filter_complex "$VFilter" -map "[v]" -map "[vgyP]" -map "[vgyT]" -map "[vgrP]" -map "[vgrT]" -f null - 2>&1))
     }
     $ExitCode = $LASTEXITCODE
 
@@ -298,65 +332,101 @@ foreach ($f in $Files) {
         $W.Add("TONLÖCHER gefunden (Abschnitt 4)")
     }
 
-    $Gamut = @()
-    $ptsY = 0.0
-    $ptsR = 0.0
-    $yc = 0
-    $rc = 0
+    $GamutPref = @()
+    $GamutTotal = @()
+    $ptsYP = 0.0
+    $ptsYT = 0.0
+    $ptsRP = 0.0
+    $ptsRT = 0.0
+    $ycP = 0
+    $ycT = 0
+    $rcP = 0
+    $rcT = 0
     foreach ($l in ($Log -split "`n")) {
-        $m = [regex]::Match($l, "metadata@YCBCR.*pts_time:([0-9.]+)")
-        if ($m.Success) { $ptsY = [double]::Parse($m.Groups[1].Value, $Invariant); continue }
-        $m = [regex]::Match($l, "metadata@YCBCR.*lavfi\.signalstats\.BRNG=([0-9.]+)")
+        $m = [regex]::Match($l, "metadata@YCBCR_PREF.*pts_time:([0-9.]+)")
+        if ($m.Success) { $ptsYP = [double]::Parse($m.Groups[1].Value, $Invariant); continue }
+        $m = [regex]::Match($l, "metadata@YCBCR_PREF.*lavfi\.signalstats\.BRNG=(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)")
         if ($m.Success) {
             $brng = [double]::Parse($m.Groups[1].Value, $Invariant)
-            if ($brng -gt 0.01 -and $yc -lt 20) {
-                $tc = To-TC $ptsY $STC
+            if ($brng -gt 0.01 -and $ycP -lt 20) {
+                $tc = To-TC $ptsYP $STC
                 $pct = [math]::Round($brng * 100, 1)
-                $Gamut += "  [YCbCr] TC: $tc | Illegale Pixel: $pct%"
-                $yc++
+                $GamutPref += "  [YCbCr pref] TC: $tc | Pixel außerhalb bevorzugter Grenzen: $pct%"
+                $ycP++
             }
             continue
         }
-        $m = [regex]::Match($l, "metadata@RGB.*pts_time:([0-9.]+)")
-        if ($m.Success) { $ptsR = [double]::Parse($m.Groups[1].Value, $Invariant); continue }
-        $m = [regex]::Match($l, "metadata@RGB.*lavfi\.signalstats\.BRNG=([0-9.]+)")
+        $m = [regex]::Match($l, "metadata@YCBCR_TOTAL.*pts_time:([0-9.]+)")
+        if ($m.Success) { $ptsYT = [double]::Parse($m.Groups[1].Value, $Invariant); continue }
+        $m = [regex]::Match($l, "metadata@YCBCR_TOTAL.*lavfi\.signalstats\.BRNG=(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)")
         if ($m.Success) {
             $brng = [double]::Parse($m.Groups[1].Value, $Invariant)
-            if ($brng -gt 0.01 -and $rc -lt 20) {
-                $tc = To-TC $ptsR $STC
+            if ($brng -gt 0.01 -and $ycT -lt 20) {
+                $tc = To-TC $ptsYT $STC
                 $pct = [math]::Round($brng * 100, 1)
-                $Gamut += "  [RGB]   TC: $tc | Out-of-Gamut Pixel: $pct%"
-                $rc++
+                $GamutTotal += "  [YCbCr total] TC: $tc | Pixel außerhalb Gesamtbereich: $pct%"
+                $ycT++
+            }
+            continue
+        }
+        $m = [regex]::Match($l, "metadata@RGB_PREF.*pts_time:([0-9.]+)")
+        if ($m.Success) { $ptsRP = [double]::Parse($m.Groups[1].Value, $Invariant); continue }
+        $m = [regex]::Match($l, "metadata@RGB_PREF.*lavfi\.signalstats\.BRNG=(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)")
+        if ($m.Success) {
+            $brng = [double]::Parse($m.Groups[1].Value, $Invariant)
+            if ($brng -gt 0.01 -and $rcP -lt 20) {
+                $tc = To-TC $ptsRP $STC
+                $pct = [math]::Round($brng * 100, 1)
+                $GamutPref += "  [RGB pref]   TC: $tc | Pixel außerhalb bevorzugter Grenzen: $pct%"
+                $rcP++
+            }
+            continue
+        }
+        $m = [regex]::Match($l, "metadata@RGB_TOTAL.*pts_time:([0-9.]+)")
+        if ($m.Success) { $ptsRT = [double]::Parse($m.Groups[1].Value, $Invariant); continue }
+        $m = [regex]::Match($l, "metadata@RGB_TOTAL.*lavfi\.signalstats\.BRNG=(-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)")
+        if ($m.Success) {
+            $brng = [double]::Parse($m.Groups[1].Value, $Invariant)
+            if ($brng -gt 0.01 -and $rcT -lt 20) {
+                $tc = To-TC $ptsRT $STC
+                $pct = [math]::Round($brng * 100, 1)
+                $GamutTotal += "  [RGB total]  TC: $tc | Pixel außerhalb Gesamtbereich: $pct%"
+                $rcT++
             }
         }
     }
-    $GamutOk = ($Gamut.Count -eq 0)
-    if (-not $GamutOk) {
-        $W.Add("GAMUT / PEGEL: Illegale YCbCr- und/oder BT.709-RGB-Pegel > 1% gefunden (Abschnitt 5)")
-        $Gamut += ""
-        $Gamut += "  [i] EMPFEHLUNG ZUR BEHEBUNG (LEGALIZER / LIMITER):"
-        $Gamut += "      Prüfen Sie, ob im Schnittprogramm ein Broadcast-Limiter aktiv und korrekt auf"
-        $Gamut += "      ITU-R BT.709 / EBU R103 eingestellt ist (keine Clipping-Werte > 100% / < 0%):"
-        $Gamut += "      - Avid Media Composer: `"Safe Color Limiter`" (Composite/Luminance: 16–235 / 0–100%, RGB Gamut: 16–235 / -5% bis +105%)"
-        $Gamut += "      - Adobe Premiere Pro:  `"Video Limiter`" (Clip Level: 100 IRE, Gamut Warning / Compression: Rec.709 / EBU R103)"
-        $Gamut += "      - DaVinci Resolve:     `"Color Space Transform`" / `"Gamut Limiter`" (Rec.709, Output Range: Video 16–235 / 64–940 in 10-Bit)"
+    $GamutState = "OK"
+    if ($GamutTotal.Count -gt 0) { $GamutState = "FAIL" }
+    elseif ($GamutPref.Count -gt 0) { $GamutState = "WARN" }
+    if ($ExitCode -ne 0) { $GamutState = "FAIL" }
+    $Status.Gamut = ($GamutState -ne "FAIL")
+    if ($GamutState -eq "FAIL" -and $ExitCode -eq 0) {
+        $W.Add("GAMUT / PEGEL: Pixel außerhalb des Gesamt-Videosignalbereichs gefunden (Abschnitt 5)")
+    } elseif ($GamutState -eq "WARN") {
+        $Notes.Add("GAMUT / PEGEL: Bevorzugte Grenzen überschritten (Abschnitt 5)")
     }
-    if ($ExitCode -ne 0) { $GamutOk = $false }
-    $Status.Gamut = $GamutOk
+    $Gamut = @($GamutPref + $GamutTotal)
+    if ($Gamut.Count -gt 0) {
+        $Gamut += ""
+        $Gamut += "  [i] HINWEIS ZU GAMUT / LEGAL RANGE:"
+        $Gamut += "      Nominalbereich und zulässige Toleranz sind zu unterscheiden."
+        $Gamut += "      Bevorzugte Grenzen sind Hinweise; der Gesamt-Videosignalbereich ist eine harte Grenze."
+        $Gamut += "      Broadcaster-spezifische Vorgaben haben Vorrang."
+    }
 
     $FailCount = 0
     foreach ($Key in @("FileName", "ContainerVideo", "Timecode", "Audio", "Errors", "Gamut")) {
         if (-not ($Status[$Key])) { $FailCount++ }
     }
     $PunktText = if ($FailCount -eq 1) { "Punkt" } else { "Punkte" }
-    $Header = if ($FailCount -eq 0) { "QC-ERGEBNIS:  [ OK ] KEINE ABWEICHUNGEN GEFUNDEN" } else { "QC-ERGEBNIS:  [ X ] FEHLER / ABWEICHUNGEN GEFUNDEN ($FailCount $PunktText prüfen)" }
+    $Header = if ($FailCount -eq 0 -and $GamutState -eq "OK") { "QC-ERGEBNIS:  [ OK ] KEINE ABWEICHUNGEN GEFUNDEN" } elseif ($FailCount -eq 0) { "QC-ERGEBNIS:  [ i ] KEINE FEHLER, ABER HINWEISE VORHANDEN" } else { "QC-ERGEBNIS:  [ X ] FEHLER / ABWEICHUNGEN GEFUNDEN ($FailCount $PunktText prüfen)" }
 
     $FileNameText = if ($Status.FileName) { "Dateiname (keine Leerzeichen/Sonderzeichen)" } else { "Dateiname: unerlaubte Zeichen (nur a-z, A-Z, 0-9, -, _)" }
     $ContainerVideoText = if ($Status.ContainerVideo) { "Container & Video (MXF OP1a, ${Wid}x${Hgt}, $FrameRateLabel, $CodecLabel)" } else { "Container & Video: $($VideoProblems -join '; ')" }
     $TimecodeText = if ($Status.Timecode) { "Start-Timecode: 10:00:00:00" } else { "Start-Timecode: '$STCDisplay' -> Soll: 10:00:00:00" }
     $AudioText = if ($Status.Audio) { "Audio-Layout & Lautheit ($ACnt Tracks, $IText LUFS, $PeakText dBTP, Korrelation: $PhText)" } else { "Audio-Layout & Lautheit: $($AudioProblems -join '; ')" }
     $ErrorsText = if ($Status.Errors) { "Schwarzbilder & Tonlöcher (keine Auffälligkeiten)" } elseif ($ExitCode -ne 0) { "Schwarzbilder & Tonlöcher: Prüfung unvollständig" } else { "Schwarzbilder & Tonlöcher: Auffälligkeiten (Abschnitte 3/4)" }
-    $GamutText = if ($Status.Gamut) { "Gamut / Legal Range (keine Überschreitung > 1%)" } elseif ($GamutOk -eq $false -and $ExitCode -eq 0) { "Gamut / Legal Range: Illegale YCbCr/BT.709-RGB-Pegel > 1% (siehe Abschnitt 5)" } else { "Gamut / Legal Range: Prüfung unvollständig" }
+    $GamutText = if ($ExitCode -ne 0) { "Gamut / Legal Range: Prüfung unvollständig" } elseif ($GamutState -eq "OK") { "Gamut / Legal Range (keine Überschreitung)" } elseif ($GamutState -eq "WARN") { "Gamut / Legal Range: Bevorzugte Grenzen überschritten (siehe Abschnitt 5)" } else { "Gamut / Legal Range: Außerhalb des Gesamt-Videosignalbereichs (siehe Abschnitt 5)" }
 
     $Report = @(
         "################################################################################"
@@ -384,7 +454,7 @@ foreach ($f in $Files) {
         ""
         (Format-Check $Status.Errors $ErrorsText)
         ""
-        (Format-Check $Status.Gamut $GamutText)
+        (Format-Gamut $GamutState $GamutText)
         ""
         "--------------------------------------------------------------------------------"
         ""
@@ -427,7 +497,7 @@ foreach ($f in $Files) {
         ""
         "=== 5. GAMUT / LEGAL RANGE CHECK (YCbCr & BT.709-RGB, Jeder 5. Frame, > 1% Fläche) ==="
         ""
-        if ($ExitCode -ne 0) { "Analyse unvollständig (FFmpeg-Fehler)." } elseif ($GamutOk) { "Keine Gamut-Überschreitungen gefunden." } else { $Gamut }
+        if ($ExitCode -ne 0) { "Analyse unvollständig (FFmpeg-Fehler)." } elseif ($GamutState -eq "OK") { "Keine Gamut-Überschreitungen gefunden." } else { $Gamut }
         ""
         "=== 6. MXF-CONTAINER ($($CTool.ToUpper())) ==="
         ""
