@@ -2,7 +2,7 @@
 
 Automatisierte Qualitätskontrolle (QC) für `.mxf`-Sendefiles (HD / SDR) unter **macOS** auf Basis von `FFmpeg` und `MediaInfo`.
 
-Die Workflows dienen als schnelle Prüfung ob die Vorgaben zur Anlieferung von Sendefiles an die öffentlich-rechtlichen Sendeanstalten (**ARD, ZDF, ORF, ARTE**) eingehalten werden. Geprüft werden exportierte MXF auf technische Formfehler, Pegelüberschreitungen oder Schnittfehler, **bevor** das Material zur verbindlichen technischen Abnahme ausgeliefert wird. Die Prüfung ist auf HD-Produktionen (`1920×1080`) im SDR-Farbraum (`ITU-R BT.709`) ausgelegt; UHD/4K- sowie HDR-Formate werden nicht berücksichtigt. Die Prüfung ist auf HD-Produktionen (`1920×1080`) im SDR-Farbraum (`ITU-R BT.709`) ausgelegt; UHD/4K- sowie HDR-Formate werden nicht berücksichtigt.
+Die Workflows dienen als schnelle Prüfung ob die Vorgaben zur Anlieferung von Sendefiles an die öffentlich-rechtlichen Sendeanstalten (**ARD, ZDF, ORF, ARTE**) eingehalten werden. Geprüft werden exportierte MXF auf technische Formfehler, Pegelüberschreitungen oder Schnittfehler, **bevor** das Material zur verbindlichen technischen Abnahme ausgeliefert wird. Die Prüfung ist auf HD-Produktionen (`1920×1080`) im SDR-Farbraum (`ITU-R BT.709`) ausgelegt; UHD/4K- sowie HDR-Formate werden nicht berücksichtigt.
 
 ---
 
@@ -19,12 +19,12 @@ Die Workflows dienen als schnelle Prüfung ob die Vorgaben zur Anlieferung von S
 
 | Datei | Einsatzbereich |
 | :--- | :--- |
-| **`ARD_ZDF_Fast_QC.workflow`** | Fertige macOS-Schnellaktion für den schnellen Standard-Check (Dateiname, Start-Timecode `10:00:00:00`, HD-Auflösung, 8–16 diskrete Mono-Spuren, EBU R128, Phasenkorrelation, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
+| **`ARD_ZDF_Fast_QC.workflow`** | Fertige macOS-Schnellaktion für den schnellen Standard-Check ohne Gamut-Prüfung (Dateiname, Start-Timecode `10:00:00:00`, HD-Auflösung, 8–16 diskrete Mono-Spuren, EBU R128, Phasenkorrelation, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
 | **`ARD_ZDF_Deep_QC.workflow`** | Fertige macOS-Schnellaktion für den erweiterten Check inklusive stichprobenartiger YCbCr- & BT.709-RGB-Analyse auf jedem 5. Frame (Alarm ab > 1 % illegaler Pixel). |
 
 > **Hinweis zum 5-Frame-Intervall (Performance-Kompromiss):** Die pixelweise YCbCr- und BT.709-RGB-Analyse ist sehr rechenintensiv und würde bei einer Vollprüfung jedes einzelnen Einzelbildes (25 fps) die Verarbeitungszeit erheblich verlängern. Die stichprobenartige Prüfung **jedes 5. Frames** (alle `0,2 Sekunden`) stellt einen praxisnahen Kompromiss dar: Sie hält die Laufzeit des Deep-QC hoch, erkennt aber zuverlässig anhaltende Gamut- oder Pegelüberschreitungen in einer Szene (lediglich extrem kurze Blitz-Artefakte von 1–4 Frames Dauer könnten dabei durch das Raster fallen).
 
-Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) erstellt und automatisch in **TextEdit** geöffnet.
+Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) erstellt und automatisch in **TextEdit** geöffnet. Der Report enthält eine Zusammenfassung der Prüfpunkte sowie Details zu Abweichungen.
 
 > **Hinweis zum Audio-Layout:** Die Workflows gehen davon aus, dass auf **Spur 1+2 der Sendeton** liegt; Lautheits-, Tonloch- und Phasenprüfung werden nur auf diesen Spuren durchgeführt. **Dolby 5.1 wird aktuell nicht unterstützt.**
 

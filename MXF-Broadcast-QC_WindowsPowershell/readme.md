@@ -19,12 +19,12 @@ Die Scripte dienen als schnelle Prüfung ob die Vorgaben zur Anlieferung von Sen
 
 | Dateien | Einsatzbereich |
 | :--- | :--- |
-| **`ARD_ZDF_Fast_QC.ps1`** + **`ARD_ZDF_Fast_QC.bat`** | Schneller Standard-Check (Dateiname, Start-Timecode `10:00:00:00`, HD-Auflösung, 8–16 diskrete Mono-Spuren, EBU R128, Phasenkorrelation, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
+| **`ARD_ZDF_Fast_QC.ps1`** + **`ARD_ZDF_Fast_QC.bat`** | Schneller Standard-Check ohne Gamut-Prüfung (Dateiname, Start-Timecode `10:00:00:00`, HD-Auflösung, 8–16 diskrete Mono-Spuren, EBU R128, Phasenkorrelation, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
 | **`ARD_ZDF_Deep_QC.ps1`** + **`ARD_ZDF_Deep_QC.bat`** | Erweiterter Check inklusive stichprobenartiger YCbCr- & BT.709-RGB-Analyse auf jedem 5. Frame (Alarm ab > 1 % illegaler Pixel). |
 
 > **Hinweis zum 5-Frame-Intervall (Performance-Kompromiss):** Die pixelweise YCbCr- und BT.709-RGB-Analyse ist sehr rechenintensiv und würde bei einer Vollprüfung jedes einzelnen Einzelbildes (25 fps) die Verarbeitungszeit erheblich verlängern. Die stichprobenartige Prüfung **jedes 5. Frames** (alle `0,2 Sekunden`) stellt einen praxisnahen Kompromiss dar: Sie hält die Laufzeit des Deep-QC hoch, erkennt aber zuverlässig anhaltende Gamut- oder Pegelüberschreitungen in einer Szene (lediglich extrem kurze Blitz-Artefakte von 1–4 Frames Dauer könnten dabei durch das Raster fallen).
 
-Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) erstellt und automatisch im **Editor (Notepad)** geöffnet.
+Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) erstellt und automatisch im **Editor (Notepad)** geöffnet. Der Report enthält eine Zusammenfassung der Prüfpunkte sowie Details zu Abweichungen.
 
 > **Hinweis zum Audio-Layout:** Die Scripte gehen davon aus, dass auf **Spur 1+2 der Sendeton** liegt; Lautheits-, Tonloch- und Phasenprüfung werden nur auf diesen Spuren durchgeführt. **Dolby 5.1 wird aktuell nicht unterstützt.**
 
@@ -39,6 +39,8 @@ Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_
 winget install Gyan.FFmpeg MediaArea.MediaInfo
 ```
 *(Starte danach geöffnete Explorer-/Terminal-Fenster einmal neu, damit die System-Umgebungsvariable `PATH` aktualisiert wird.)*
+
+Für **Deep-QC** wird FFmpeg mit **zscale/libzimg** benötigt.
 
 ### 2. Ordner ablegen
 1. Lege die vier Dateien (`ARD_ZDF_Fast_QC.ps1`, `ARD_ZDF_Fast_QC.bat`, `ARD_ZDF_Deep_QC.ps1`, `ARD_ZDF_Deep_QC.bat`) gemeinsam an einem dauerhaften Ort ab (z. B. `C:\Tools\MXF-Broadcast-QC_WindowsPowershell\`).
