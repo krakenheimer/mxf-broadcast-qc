@@ -26,6 +26,8 @@ Die Workflows dienen als schnelle Prüfung ob die Vorgaben zur Anlieferung von S
 
 Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) erstellt und automatisch in **TextEdit** geöffnet.
 
+> **Hinweis zum Audio-Layout:** Die Workflows gehen davon aus, dass auf **Spur 1+2 der Sendeton** liegt; Lautheits-, Tonloch- und Phasenprüfung werden nur auf diesen Spuren durchgeführt. **Dolby 5.1 wird aktuell nicht unterstützt.**
+
 ---
 
 ## 🛠️ Voraussetzungen & Installation
@@ -36,6 +38,8 @@ Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_
 ```bash
 brew install ffmpeg mediainfo
 ```
+
+Für **Deep-QC** wird FFmpeg mit **zscale/libzimg** benötigt.
 
 ### 2. Schnellaktionen installieren
 1. Kopiere die beiden Automator-Pakete **`ARD_ZDF_Fast_QC.workflow`** und **`ARD_ZDF_Deep_QC.workflow`** aus dem Ordner `MXF-Broadcast-QC_MacOS/` in folgenden Benutzerordner:
