@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+      - name: zsh installieren
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+      - name: XML validieren und Workflow-Skripte extrahieren
+        run: python3 .github/scripts/validate_workflows.py MXF-Broadcast-QC_MacOS /tmp/qc-workflow-scripts
+      - name: zsh-Syntax prüfen
+        run: |
+          for script in /tmp/qc-workflow-scripts/*.zsh; do
+            zsh -n "$script"
+            echo "zsh syntax OK: $script"
+          done
