@@ -1,4 +1,4 @@
-# MXF Broadcast QC Scripts – macOS
+# MXF Broadcast QC – macOS Workflows
 
 Automatisierte Qualitätskontrolle (QC) für `.mxf`-Sendefiles (HD / SDR) unter **macOS** auf Basis von `FFmpeg` und `MediaInfo`.
 
@@ -15,13 +15,14 @@ Die Workflows dienen als schneller „Gatekeeper“-Check direkt nach dem Export
 
 ---
 
-## ⚡ Enthaltene Dateien
+## ⚡ Enthaltene Workflows
 
 | Datei | Einsatzbereich |
 | :--- | :--- |
 | **`ARD_ZDF_Fast_QC.workflow`** | Fertige macOS-Schnellaktion für den schnellen Standard-Check (Dateiname, Start-Timecode `10:00:00:00`, HD-Auflösung, 8–16 diskrete Mono-Spuren, EBU R128, Phasenkorrelation, Schwarzbilder, Tonlöcher). Läuft mit mehrfacher Echtzeitgeschwindigkeit. |
 | **`ARD_ZDF_Deep_QC-Inkl_Gamut.workflow`** | Fertige macOS-Schnellaktion für den erweiterten Check inklusive stichprobenartiger YCbCr-Gamut-Analyse auf jedem 5. Frame (Alarm ab > 1 % illegaler Pixel). |
-| `*.zsh` *(optional)* | Die reinen Zsh-Skripte als Klartext-Referenz für eigene Automator- oder Terminal-Anpassungen. |
+
+> **Hinweis zum 5-Frame-Intervall (Performance-Kompromiss):** Die pixelweise Farbraum- und Pegelanalyse (`signalstats`) ist sehr rechenintensiv und würde bei einer Vollprüfung jedes einzelnen Einzelbildes (25 fps) die Verarbeitungszeit erheblich verlängern. Die stichprobenartige Prüfung **jedes 5. Frames** (alle `0,2 Sekunden`) hält die Laufzeit des Deep-QC hoch und erkennt anhaltende Pegelüberschreitungen zuverlässig (lediglich extrem kurze Blitz-Artefakte von 1–4 Frames Dauer könnten dabei durch das Raster fallen).
 
 Für jede geprüfte `.mxf`-Datei wird im selben Ordner ein Textbericht (`*_Fast_QC.txt` bzw. `*_Deep_QC.txt`) erstellt und automatisch in **TextEdit** geöffnet.
 
@@ -37,11 +38,11 @@ brew install ffmpeg mediainfo
 ```
 
 ### 2. Schnellaktionen installieren
-1. Kopiere die beiden Automator-Pakete **`ARD_ZDF_Fast_QC.workflow`** und **`ARD_ZDF_Deep_QC-Inkl_Gamut.workflow`** in folgenden Ordner:
+1. Kopiere die beiden Automator-Pakete **`ARD_ZDF_Fast_QC.workflow`** und **`ARD_ZDF_Deep_QC-Inkl_Gamut.workflow`** aus dem Ordner `MXF-Broadcast-QC_MacOS/` in folgenden Benutzerordner:
    ```text
    ~/Library/Services/
    ```
-   *(Tipp: Im Finder `Cmd + Shift + G` drücken, `~/Library/Services` eingeben und die beiden `.workflow`-Dateien dort hineinziehen – alternativ genügt ein Doppelklick auf die jeweilige `.workflow`-Datei und ein Klick auf **„Installieren“**).*
+   *(Tipp: Im Finder `Cmd + Shift + G` drücken, `~/Library/Services` eingeben und die beiden `.workflow`-Pakete dort hineinziehen – alternativ genügt ein Doppelklick auf die jeweilige `.workflow`-Datei und ein Klick auf **„Installieren“**).*
 2. *Hinweis beim ersten Ausführen:* Falls macOS Gatekeeper die heruntergeladene Schnellaktion beim ersten Start blockiert, öffne **Systemeinstellungen → Datenschutz & Sicherheit** und bestätige unten mit **„Dennoch öffnen“**.
 
 ### 3. Anwendung im Finder
